@@ -1,0 +1,9 @@
+{
+  "name": "日本退稅小幫手 | Japan Tax-Free Copilot",
+  "short_name": "JP TaxFree",
+  "description": "2026/11 日本先付後退新制退稅單據管理、海關查驗與四大平台分步導引工具",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F8F7F4",
+  "theme_color": "#1B2A4A"
+}

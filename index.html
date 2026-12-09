@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>日本退稅小幫手 | Japan Tax-Free Copilot (2026/11 新制)</title>
+  <meta name="description" content="專為旅客設計的日本 2026/11 退稅新制管理與分步導引工具，涵蓋 J-TaxRefund、JPrefund、Global Blue、PIE VAT、Visit Japan Web 與機場機台指南。" />
+  <meta name="theme-color" content="#1B2A4A" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <aside class="sidebar" aria-label="Primary Navigation">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">免</div>
+        <div>
+          <h1 id="brandTitle" class="brand-title">日本退稅小幫手</h1>
+          <p id="brandSubtitle" class="brand-sub">2026/11 新制管家</p>
+        </div>
+      </div>
+
+      <nav class="nav-list" id="desktopNav" role="tablist" aria-label="Main Tabs">
+        <button type="button" class="nav-btn active" data-tab="dashboard" role="tab" aria-selected="true">
+          <span class="nav-icon" aria-hidden="true">🧭</span>
+          <span class="nav-label" data-i18n="navDashboard">總覽</span>
+        </button>
+        <button type="button" class="nav-btn" data-tab="receipts" role="tab" aria-selected="false">
+          <span class="nav-icon" aria-hidden="true">🧾</span>
+          <span class="nav-label" data-i18n="navReceipts">退稅單</span>
+          <span class="nav-badge" id="navReceiptCount">0</span>
+        </button>
+        <button type="button" class="nav-btn" data-tab="guide" role="tab" aria-selected="false">
+          <span class="nav-icon" aria-hidden="true">🛂</span>
+          <span class="nav-label" data-i18n="navGuide">步驟導引</span>
+        </button>
+        <button type="button" class="nav-btn" data-tab="calc" role="tab" aria-selected="false">
+          <span class="nav-icon" aria-hidden="true">🧮</span>
+          <span class="nav-label" data-i18n="navCalc">比較計算</span>
+        </button>
+        <button type="button" class="nav-btn" data-tab="faq" role="tab" aria-selected="false">
+          <span class="nav-icon" aria-hidden="true">💡</span>
+          <span class="nav-label" data-i18n="navFaq">疑難排解</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-actions">
+          <button type="button" id="btnDemo" class="btn btn-secondary btn-sm">載入示範行程</button>
+          <button type="button" id="btnLang" class="btn btn-outline btn-sm">EN</button>
+        </div>
+        <div class="sidebar-actions">
+          <button type="button" id="btnExport" class="btn btn-ghost btn-sm">匯出備份</button>
+          <label class="btn btn-ghost btn-sm file-label" for="importFileInput">
+            <span id="btnImportText">匯入備份</span>
+            <input type="file" id="importFileInput" accept="application/json,.json" hidden />
+          </label>
+        </div>
+        <button type="button" id="btnReset" class="btn btn-danger-ghost btn-sm full-width">清空資料</button>
+      </div>
+    </aside>
+
+    <div class="main-wrap">
+      <header class="mobile-header">
+        <div class="mobile-brand">
+          <div class="brand-mark sm" aria-hidden="true">免</div>
+          <div>
+            <div id="mobileBrandTitle" class="mobile-title">日本退稅小幫手</div>
+            <div id="mobileAirportPill" class="mobile-sub">NRT • 2026/11 新制</div>
+          </div>
+        </div>
+        <div class="mobile-header-actions">
+          <button type="button" id="btnDemoMobile" class="btn btn-secondary btn-xs">示範</button>
+          <button type="button" id="btnLangMobile" class="btn btn-outline btn-xs">EN</button>
+        </div>
+      </header>
+
+      <main id="mainContent" class="main-content" tabindex="-1"></main>
+
+      <footer class="app-footer">
+        <p id="footerSourceText"></p>
+      </footer>
+    </div>
+
+    <nav class="mobile-nav" id="mobileNav" role="tablist" aria-label="Mobile Navigation">
+      <button type="button" class="mobile-nav-btn active" data-tab="dashboard" role="tab" aria-selected="true">
+        <span aria-hidden="true">🧭</span>
+        <span data-i18n="navDashboard">總覽</span>
+      </button>
+      <button type="button" class="mobile-nav-btn" data-tab="receipts" role="tab" aria-selected="false">
+        <span aria-hidden="true">🧾</span>
+        <span data-i18n="navReceipts">退稅單</span>
+      </button>
+      <button type="button" class="mobile-nav-btn" data-tab="guide" role="tab" aria-selected="false">
+        <span aria-hidden="true">🛂</span>
+        <span data-i18n="navGuide">步驟</span>
+      </button>
+      <button type="button" class="mobile-nav-btn" data-tab="calc" role="tab" aria-selected="false">
+        <span aria-hidden="true">🧮</span>
+        <span data-i18n="navCalc">試算</span>
+      </button>
+      <button type="button" class="mobile-nav-btn" data-tab="faq" role="tab" aria-selected="false">
+        <span aria-hidden="true">💡</span>
+        <span data-i18n="navFaq">FAQ</span>
+      </button>
+    </nav>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
