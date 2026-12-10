@@ -136,14 +136,14 @@ const PLATFORMS = {
         '在百貨公司或電器行結帳／退稅櫃台出示護照，先付含稅價並取得 Global Blue 退稅單。',
         '可於網頁或 Global Blue App 追蹤單據；不須填寫信用卡 CVV。',
         '若從羽田／那霸離境，請務必綁定 JCB 信用卡退稅（避開 DCC 且因無 Cash Japan 機台）。',
-        '若從成田／關西／福岡／新千歲／中部離境，可於百貨櫃台表明領現金或於 Cash Japan 機台領現。',
+        '若從成田／關西／中部／新千歲／福岡／神戶離境，可於百貨櫃台表明領現金或於 Cash Japan 機台領現。',
         '無論是否已在市區領現，離境託運前都必須完成海關亮綠燈確認，否則會從擔保卡扣款加罰金。',
       ],
       en: [
         'Pay full price with passport at store/tax-free counter and obtain Global Blue form.',
         'Track via Global Blue web/App (no CVV required to register a card).',
         'Departing HND or OKA? Bind a JCB card (no Cash Japan kiosks exist there).',
-        'Departing NRT/KIX/FUK/CTS/NGO? You can claim JPY cash at Cash Japan kiosks.',
+        'Departing NRT/KIX/NGO/CTS/FUK/UKB? You can claim JPY cash at Cash Japan kiosks.',
         'Even if you took city-center early cash, you MUST clear airport customs before check-in or your guarantee card will be charged.',
       ],
     },
@@ -489,8 +489,8 @@ const GUIDE_PHASES = [
         id: 'reg_decide',
         title: { zh: '決定「魔系退卡（省手續費）」或「佛系領現（免輸 CVV）」', en: 'Choose Card Payout (lower fee) vs Airport Cash (no CVV)' },
         detail: {
-          zh: 'J-TaxRefund 若選領現金可不先上網登錄；JPrefund 建議掃 QR 確認設為 Cash at Airport；PIE VAT 僅能走 App 綁卡。',
-          en: 'J-TaxRefund cash can skip web signup; JPrefund should be set to Cash at Airport; PIE VAT is App-only.',
+          zh: 'J-TaxRefund 若選領現金可不先上網登錄；JPrefund 建議掃 QR 確認設為 Cash at Airport；PIE VAT 僅能走 App 綁卡。若在日本收不到銀行 OTP 簡訊，部分平台（如 J-TaxRefund 約 180 天、JPrefund 約 200 天）可回港／返國後補綁，但機場海關查驗仍須於 90 天內完成！',
+          en: 'J-TaxRefund cash can skip web signup; JPrefund should be set to Cash at Airport; PIE VAT is App-only. If bank SMS OTP fails while roaming, some platforms allow post-trip binding (~180–200 days), but airport customs confirmation MUST happen within 90 days!',
         },
       },
       {
@@ -2013,7 +2013,7 @@ function fmtJpy(n) {
 function fmtHome(jpy) {
   const rate = Number(state.fxRate) || 0.051;
   const val = Math.round((Number(jpy) || 0) * rate);
-  return state.lang === 'zh' ? `約 HK${val.toLocaleString()}` : `≈ HK${val.toLocaleString()}`;
+  return (state.lang === 'zh' ? '約 HK$' : '≈ HK$') + val.toLocaleString();
 }
 
 function showToast(msg) {
@@ -2863,8 +2863,8 @@ function renderPhaseExtras(phaseId, airport, usedPlatforms, lang) {
               ${
                 airport.selfTaxRefund
                   ? lang === 'zh'
-                    ? '支援平台：J-TaxRefund、JPrefund（不支援 Global Blue）。過安檢後刷護照領現（約扣未稅額 1.1%）。'
-                    : 'Supports J-TaxRefund & JPrefund (NOT Global Blue). ~1.1% of pre-tax fee.'
+                    ? '支援平台：J-TaxRefund、JPrefund（不支援 Global Blue）。過安檢後刷護照領現（約扣未稅額 1.1%，小額另有最低手續費門檻約 ¥110 起）。'
+                    : 'Supports J-TaxRefund & JPrefund (NOT Global Blue). ~1.1% of pre-tax (small slips may face ~¥110+ min fee).'
                   : lang === 'zh'
                   ? '此機場無 Self Tax Refund 機台。'
                   : 'No Self Tax Refund kiosks at this airport.'

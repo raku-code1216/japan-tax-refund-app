@@ -67,7 +67,7 @@ function fmtJpy(n) {
 function fmtHome(jpy) {
   const rate = Number(state.fxRate) || 0.051;
   const val = Math.round((Number(jpy) || 0) * rate);
-  return state.lang === 'zh' ? `約 HK${val.toLocaleString()}` : `≈ HK${val.toLocaleString()}`;
+  return (state.lang === 'zh' ? '約 HK$' : '≈ HK$') + val.toLocaleString();
 }
 
 function showToast(msg) {
@@ -917,8 +917,8 @@ function renderPhaseExtras(phaseId, airport, usedPlatforms, lang) {
               ${
                 airport.selfTaxRefund
                   ? lang === 'zh'
-                    ? '支援平台：J-TaxRefund、JPrefund（不支援 Global Blue）。過安檢後刷護照領現（約扣未稅額 1.1%）。'
-                    : 'Supports J-TaxRefund & JPrefund (NOT Global Blue). ~1.1% of pre-tax fee.'
+                    ? '支援平台：J-TaxRefund、JPrefund（不支援 Global Blue）。過安檢後刷護照領現（約扣未稅額 1.1%，小額另有最低手續費門檻約 ¥110 起）。'
+                    : 'Supports J-TaxRefund & JPrefund (NOT Global Blue). ~1.1% of pre-tax (small slips may face ~¥110+ min fee).'
                   : lang === 'zh'
                   ? '此機場無 Self Tax Refund 機台。'
                   : 'No Self Tax Refund kiosks at this airport.'
