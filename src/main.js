@@ -1228,7 +1228,9 @@ function render() {
 
 // Event Wiring (Delegated for clean, leak-free updates)
 function handleGlobalClick(e) {
-  const tabBtn = e.target.closest('[data-tab]');
+  const targetEl = e.target instanceof Element ? e.target : e.target?.parentElement;
+  if (!targetEl) return;
+  const tabBtn = targetEl.closest('[data-tab]');
   if (tabBtn) {
     state.activeTab = tabBtn.getAttribute('data-tab');
     persistAndRender();
@@ -1236,7 +1238,7 @@ function handleGlobalClick(e) {
     return;
   }
 
-  const actionEl = e.target.closest('[data-action]');
+  const actionEl = targetEl.closest('[data-action]');
   if (actionEl) {
     const action = actionEl.getAttribute('data-action');
     if (action === 'load-demo') {
@@ -1276,7 +1278,7 @@ function handleGlobalClick(e) {
     }
   }
 
-  const presetBtn = e.target.closest('[data-preset]');
+  const presetBtn = targetEl.closest('[data-preset]');
   if (presetBtn) {
     const preset = STORE_PRESETS.find((p) => p.id === presetBtn.getAttribute('data-preset'));
     if (preset) {
@@ -1297,21 +1299,21 @@ function handleGlobalClick(e) {
     return;
   }
 
-  const filterPlat = e.target.closest('[data-filter-platform]');
+  const filterPlat = targetEl.closest('[data-filter-platform]');
   if (filterPlat) {
     ui.filterPlatform = filterPlat.getAttribute('data-filter-platform');
     render();
     return;
   }
 
-  const filterStat = e.target.closest('[data-filter-status]');
+  const filterStat = targetEl.closest('[data-filter-status]');
   if (filterStat) {
     ui.filterStatus = filterStat.getAttribute('data-filter-status');
     render();
     return;
   }
 
-  const advBtn = e.target.closest('[data-advance-receipt]');
+  const advBtn = targetEl.closest('[data-advance-receipt]');
   if (advBtn) {
     const id = advBtn.getAttribute('data-advance-receipt');
     const r = state.receipts.find((item) => item.id === id);
@@ -1326,7 +1328,7 @@ function handleGlobalClick(e) {
     return;
   }
 
-  const editBtn = e.target.closest('[data-edit-receipt]');
+  const editBtn = targetEl.closest('[data-edit-receipt]');
   if (editBtn) {
     const id = editBtn.getAttribute('data-edit-receipt');
     const r = state.receipts.find((item) => item.id === id);
@@ -1340,7 +1342,7 @@ function handleGlobalClick(e) {
     return;
   }
 
-  const delBtn = e.target.closest('[data-delete-receipt]');
+  const delBtn = targetEl.closest('[data-delete-receipt]');
   if (delBtn) {
     const id = delBtn.getAttribute('data-delete-receipt');
     state.receipts = state.receipts.filter((item) => item.id !== id);
@@ -1349,14 +1351,14 @@ function handleGlobalClick(e) {
     return;
   }
 
-  const simBtn = e.target.closest('[data-sim-light]');
+  const simBtn = targetEl.closest('[data-sim-light]');
   if (simBtn) {
     ui.customsLight = simBtn.getAttribute('data-sim-light');
     render();
     return;
   }
 
-  const faqCat = e.target.closest('[data-faq-cat]');
+  const faqCat = targetEl.closest('[data-faq-cat]');
   if (faqCat) {
     ui.faqCategory = faqCat.getAttribute('data-faq-cat');
     render();
