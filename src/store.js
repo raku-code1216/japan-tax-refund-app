@@ -5,7 +5,8 @@ export const STORAGE_KEY = 'jp_tax_refund_v1';
 export function createDefaultState() {
   return {
     lang: 'zh',
-    fxRate: 0.215, // 1 JPY ≈ 0.215 TWD
+    currency: 'HKD',
+    fxRate: 0.051, // 1 JPY ≈ 0.051 HKD
     activeTab: 'dashboard',
     trip: {
       tripName: '我的日本退稅行程',
@@ -27,9 +28,12 @@ export function loadState(storage = typeof window !== 'undefined' ? window.local
     const raw = storage.getItem(STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw);
+    const migratedFx = !parsed.currency && parsed.fxRate === 0.215 ? 0.051 : parsed.fxRate;
     return {
       ...fallback,
       ...parsed,
+      currency: 'HKD',
+      fxRate: Number(migratedFx) > 0 ? Number(migratedFx) : fallback.fxRate,
       trip: { ...fallback.trip, ...(parsed.trip || {}) },
       receipts: Array.isArray(parsed.receipts) ? parsed.receipts : [],
       checklistDone: parsed.checklistDone && typeof parsed.checklistDone === 'object' ? parsed.checklistDone : {},
@@ -70,6 +74,6 @@ export function validateImportedPayload(payload) {
     trip: payload.trip,
     receipts: payload.receipts,
     checklistDone: payload.checklistDone && typeof payload.checklistDone === 'object' ? payload.checklistDone : {},
-    fxRate: Number(payload.fxRate) > 0 ? Number(payload.fxRate) : 0.215,
+    fxRate: Number(payload.fxRate) > 0 ? Number(payload.fxRate) : 0.051,
   };
 }

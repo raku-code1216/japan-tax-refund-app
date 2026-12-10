@@ -249,7 +249,7 @@ export function analyzeTripAlerts(trip, receipts = []) {
           en: `[Global Blue DCC Trap] ${r.storeName}`,
         },
         body: {
-          zh: '你目前未勾選持有 JCB 卡。Global Blue 退至 Visa/Mastercard 極易被強制以台幣 DCC 結算而損失 3%～5% 匯差；建議改綁 JCB 卡，或在支援機場（非羽田／那霸）改領現金。',
+          zh: '你目前未勾選持有 JCB 卡。Global Blue 退至 Visa/Mastercard 極易被強制以港幣 DCC 結算而損失 3%～5% 匯差；建議改綁 JCB 卡，或在支援機場（非羽田／那霸）改領現金。',
           en: 'You have not selected a JCB card. Global Blue refunds to Visa/Mastercard often trigger poor DCC conversion. Bind JCB or claim cash at Cash Japan airports.',
         },
       });

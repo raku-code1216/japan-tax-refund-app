@@ -54,9 +54,9 @@ function fmtJpy(n) {
 }
 
 function fmtHome(jpy) {
-  const rate = Number(state.fxRate) || 0.215;
+  const rate = Number(state.fxRate) || 0.051;
   const val = Math.round((Number(jpy) || 0) * rate);
-  return state.lang === 'zh' ? `約 NT$${val.toLocaleString()}` : `≈ ${val.toLocaleString()} (FX)`;
+  return state.lang === 'zh' ? `約 HK${val.toLocaleString()}` : `≈ HK${val.toLocaleString()}`;
 }
 
 function showToast(msg) {
@@ -270,7 +270,7 @@ function renderDashboard() {
         </div>
         <div class="field">
           <label for="tripFxInput">${escapeHtml(t(lang, 'fxRateLabel'))}</label>
-          <input id="tripFxInput" class="input num" type="number" step="0.001" min="0.01" value="${escapeHtml(
+          <input id="tripFxInput" class="input num" type="number" step="0.0001" min="0.001" value="${escapeHtml(
             state.fxRate
           )}" />
         </div>

@@ -110,13 +110,13 @@ export const PLATFORMS = {
     supportsCityCash: true,
     typicalRefundDays: { zh: '5–15 天（或市區／機場領現）', en: '5–15 days (or instant city/airport cash)' },
     cardRecommendation: {
-      zh: '⚠️ 極重要：退信用卡極易被強制轉台幣計價（DCC 匯差極差），建議務必綁定「JCB 卡」避開 DCC 陷阱！',
+      zh: '⚠️ 極重要：退信用卡極易被強制轉港幣計價（DCC 匯差極差），建議務必綁定「JCB 卡」避開 DCC 陷阱！',
       en: '⚠️ CRITICAL: Card refunds often trigger bad DCC conversion; bind a JCB card to avoid DCC losses!',
     },
     pitfalls: {
       zh: [
         '不支援 Self Tax Refund 機台！從「羽田 (HND)」或「那霸 (OKA)」出境無法在機場領現金。',
-        '若選退信用卡，常被套用 DCC 動態貨幣轉換（強制換台幣且匯率極差），務必用 JCB 卡或改在支援機場領現金。',
+        '若選退信用卡，常被套用 DCC 動態貨幣轉換（強制換港幣且匯率極差），務必用 JCB 卡或改在支援機場領現金。',
         '四大平台中唯一「不需輸入信用卡 CVV 安全碼」即可綁卡，個資相對安心。',
         '部分百貨／Yodobashi 支援「市區櫃台提前領現」，但需信用卡擔保且額外收市區手續費，出境仍須過海關查驗，否則會從擔保卡扣回！',
       ],
@@ -421,7 +421,7 @@ export const GUIDE_PHASES = [
         id: 'pre_cards',
         title: { zh: '準備「護照英文同名」信用卡（建議備妥 JCB + Mastercard）', en: 'Bring Passport-Matched Cards (JCB + Mastercard)' },
         detail: {
-          zh: '退稅卡持卡人英文拼音須與護照完全一致！Global Blue 退卡建議用 JCB 避開 DCC 台幣計價匯差；J-TaxRefund 建議優先 Mastercard。',
+          zh: '退稅卡持卡人英文拼音須與護照完全一致！Global Blue 退卡建議用 JCB 避開 DCC 港幣計價匯差；J-TaxRefund 建議優先 Mastercard。',
           en: 'Cardholder name MUST match passport! Use JCB for Global Blue (avoids DCC) and Mastercard for J-TaxRefund.',
         },
       },
@@ -461,7 +461,7 @@ export const GUIDE_PHASES = [
         id: 'store_pay',
         title: { zh: '出示護照並先支付「含稅全額」', en: 'Show passport and pay tax-inclusive full price' },
         detail: {
-          zh: '結帳一律先付含稅價，刷卡務必選擇「日圓 (JPY)」結帳，拒絕台幣 DCC 結帳。',
+          zh: '結帳一律先付含稅價，刷卡務必選擇「日圓 (JPY)」結帳，拒絕港幣 DCC 結帳。',
           en: 'You pay the full tax-inclusive amount upfront. Always pay in JPY (refuse DCC home currency).',
         },
       },
@@ -598,7 +598,7 @@ export const FAQS = [
       en: 'Why can’t I get Global Blue cash at Haneda (HND) or Naha (OKA)?',
     },
     a: {
-      zh: '日本機場現金機台分為「Cash Japan」與「Self Tax Refund」兩套互不相通的系統。Global Blue 僅支援 Cash Japan（設於成田、關西、中部、新千歲、福岡、神戶），不支援 Self Tax Refund（羽田、那霸只有這套）。因此從羽田／那霸離境的 Global Blue 單據只能退信用卡，且強烈建議綁定「JCB 卡」來避開 Global Blue 常見的 DCC 強制轉台幣極差匯率陷阱。',
+      zh: '日本機場現金機台分為「Cash Japan」與「Self Tax Refund」兩套互不相通的系統。Global Blue 僅支援 Cash Japan（設於成田、關西、中部、新千歲、福岡、神戶），不支援 Self Tax Refund（羽田、那霸只有這套）。因此從羽田／那霸離境的 Global Blue 單據只能退信用卡，且強烈建議綁定「JCB 卡」來避開 Global Blue 常見的 DCC 強制轉港幣極差匯率陷阱。',
       en: 'Japan uses two incompatible cash kiosk networks: Cash Japan and Self Tax Refund. Global Blue only works on Cash Japan (not installed at HND or OKA). If departing HND/OKA with Global Blue slips, use a JCB card refund to avoid severe DCC exchange-rate losses.',
     },
   },
@@ -646,7 +646,7 @@ export const FAQS = [
       en: 'Should I bind a Visa, Mastercard, or JCB card for refunds?',
     },
     a: {
-      zh: '實務建議排序：Global Blue 平台請優先綁定「JCB」（避開 DCC 強制換台幣匯損）；J-TaxRefund / JPrefund / PIE VAT 建議優先綁定「Mastercard」或「JCB」（通常會依比例退還或較不易遇到 Visa 小額刷退與跨境處理費爭議）。另外記得：店內刷卡買單時也一律選「日圓 JPY」結帳，千萬別選台幣！',
+      zh: '實務建議排序：Global Blue 平台請優先綁定「JCB」（避開 DCC 強制換港幣匯損）；J-TaxRefund / JPrefund / PIE VAT 建議優先綁定「Mastercard」或「JCB」（通常會依比例退還或較不易遇到 Visa 小額刷退與跨境處理費爭議）。另外記得：店內刷卡買單時也一律選「日圓 JPY」結帳，千萬別選港幣！',
       en: 'For Global Blue, use JCB to bypass DCC traps. For J-TaxRefund / JPrefund / PIE VAT, Mastercard or JCB is generally preferred over Visa for foreign refund fee handling. Also always pay in JPY at store registers.',
     },
   },

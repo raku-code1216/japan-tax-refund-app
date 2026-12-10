@@ -24,7 +24,7 @@ export const DICT = {
     preferredPayoutLabel: '偏好退稅方式',
     heldCardsLabel: '持有卡別（用於智慧偵測 DCC 與手續費建議）',
     noCardLabel: '無本人信用卡（或同行親友無卡）',
-    fxRateLabel: '匯率參考（1 JPY ≈ TWD）',
+    fxRateLabel: '匯率參考（1 JPY ≈ HKD）',
     payoutCard: '退至信用卡／數位帳戶',
     payoutCash: '機場領現金（Cash Japan / Self Tax Refund）',
 
@@ -139,7 +139,7 @@ export const DICT = {
     preferredPayoutLabel: 'Preferred Payout Method',
     heldCardsLabel: 'Cards Held (For DCC & Fee Conflict Alerts)',
     noCardLabel: 'No Personal Credit Card (or companion has no card)',
-    fxRateLabel: 'FX Reference (1 JPY ≈ Home Currency)',
+    fxRateLabel: 'FX Reference (1 JPY ≈ HKD)',
     payoutCard: 'Credit Card / Digital Wallet',
     payoutCash: 'Airport Cash Kiosk (Cash Japan / Self Tax Refund)',
 
