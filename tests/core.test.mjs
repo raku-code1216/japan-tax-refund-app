@@ -10,6 +10,7 @@ import {
   summarizeTrip,
 } from '../src/calculator.js';
 import { DEMO_TRIP } from '../src/data/domain.js';
+import { detectPlatformFromUrl, isSafeHttpUrl, parseReceiptText } from '../src/receiptParser.js';
 import { createDefaultState, createDemoState, validateImportedPayload } from '../src/store.js';
 
 test('calculateRefund handles 10% tax and ¥5,000 pre-tax eligibility threshold', () => {
@@ -169,4 +170,46 @@ test('summarizeTrip & getReceiptNextStep & store helpers behave accurately', () 
   assert.throws(() => validateImportedPayload({}), /Missing trip/);
   const valid = validateImportedPayload({ trip: demo.trip, receipts: demo.receipts });
   assert.equal(valid.receipts.length, 4);
+});
+
+test('detectPlatformFromUrl & isSafeHttpUrl validate safe links and detect 4 platforms', () => {
+  assert.equal(isSafeHttpUrl('https://j-taxrefund.com/abc'), true);
+  assert.equal(isSafeHttpUrl('javascript:alert(1)'), false);
+  assert.equal(detectPlatformFromUrl('https://j-taxrefund.com/r/123'), 'jtaxrefund');
+  assert.equal(detectPlatformFromUrl('https://jprefund.com/tax?id=9'), 'jprefund');
+  assert.equal(detectPlatformFromUrl('https://www.globalblue.com/refund/xyz'), 'globalblue');
+  assert.equal(detectPlatformFromUrl('https://pievat.com/receipt/55'), 'pievat');
+  assert.equal(detectPlatformFromUrl('javascript:alert(1)'), null);
+});
+
+test('parseReceiptText extracts Japanese store, tax-inclusive total, Reiwa/ISO dates, and QR priority', () => {
+  const donki = parseReceiptText(`
+    ドン・キホーテ 新宿歌舞伎町店
+    2026年12月8日 19:42
+    No. 882910
+    小計 ¥30,000
+    消費税10% ¥3,000
+    税込合計 ¥33,000
+    お預り ¥35,000
+  `);
+  assert.equal(donki.storePresetId, 'donki');
+  assert.equal(donki.platformId, 'jtaxrefund');
+  assert.equal(donki.storeFeePct, 0);
+  assert.equal(donki.amountIncl, 33000);
+  assert.equal(donki.purchaseDate, '2026-12-08');
+  assert.equal(donki.taxRate, 0.1);
+  assert.equal(donki.receiptNo, '882910');
+
+  const foodReiwa = parseReceiptText(`
+    マツモトキヨシ 渋谷店
+    令和8年12月9日
+    8% 軽減税率対象
+    合計 6,480円
+  `, 'https://jprefund.com/slip/999');
+  assert.equal(foodReiwa.storePresetId, 'matsukiyo');
+  assert.equal(foodReiwa.platformId, 'jprefund'); // QR URL overrides store preset default
+  assert.equal(foodReiwa.amountIncl, 6480);
+  assert.equal(foodReiwa.purchaseDate, '2026-12-09');
+  assert.equal(foodReiwa.taxRate, 0.08);
+  assert.equal(foodReiwa.qrUrl, 'https://jprefund.com/slip/999');
 });

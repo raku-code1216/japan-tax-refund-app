@@ -808,6 +808,21 @@ const DICT = {
     notesLabel: '備註（優惠券／放置行李箱位置等）',
     saveReceipt: '儲存單據',
     cancelEdit: '取消',
+    scanTitle: '收據拍照 / 上傳與自動辨識（QR + OCR）',
+    scanPrivacy: '🔒 照片僅於本機瀏覽器壓縮與辨識，不會上傳至任何伺服器。',
+    scanCameraBtn: '📷 拍照掃描收據',
+    scanUploadBtn: '🖼️ 上傳收據圖片',
+    scanRescanBtn: '✨ 重新辨識文字 (OCR)',
+    scanRemovePhotoBtn: '🗑️ 移除照片',
+    viewPhotoBtn: '🖼️ 查看收據照片',
+    openQrLinkBtn: '🔗 開啟退稅 QR 連結 ↗',
+    scanReadingImg: '正在壓縮收據圖片…',
+    scanQrChecking: '正在掃描退稅 QR Code…',
+    scanOcrRunning: '正在辨識日文/英文收據文字',
+    scanAutoFillDone: '已依收據自動帶入欄位（請核對金額與店家名稱）',
+    scanPhotoSaved: '已附帶收據照片並完成 QR 掃描',
+    scanOcrOffline: '無法載入線上 OCR 引擎（目前可能離線），照片已保留，請手動輸入金額。',
+    storageQuotaWarn: '瀏覽器本機空間已滿：已改為僅儲存單據文字資料（未保存此照片）。',
     livePreviewTitle: '即時退稅試算預覽',
     eligibleYes: '符合門檻（未稅 ≥ ¥5,000）',
     eligibleNo: '未達門檻（未稅需滿 ¥5,000）',
@@ -919,6 +934,21 @@ const DICT = {
     notesLabel: 'Notes (Coupons / Which suitcase)',
     saveReceipt: 'Save Receipt',
     cancelEdit: 'Cancel',
+    scanTitle: 'Scan / Upload Receipt (QR + OCR Auto-Fill)',
+    scanPrivacy: '🔒 Photos are compressed and scanned locally in your browser—never uploaded.',
+    scanCameraBtn: '📷 Take Receipt Photo',
+    scanUploadBtn: '🖼️ Upload Receipt Image',
+    scanRescanBtn: '✨ Re-scan Text (OCR)',
+    scanRemovePhotoBtn: '🗑️ Remove Photo',
+    viewPhotoBtn: '🖼️ View Receipt Photo',
+    openQrLinkBtn: '🔗 Open Tax-Free QR Link ↗',
+    scanReadingImg: 'Compressing receipt image…',
+    scanQrChecking: 'Scanning for Tax-Free QR code…',
+    scanOcrRunning: 'Running Japanese/English OCR',
+    scanAutoFillDone: 'Auto-filled fields from receipt (please double-check)',
+    scanPhotoSaved: 'Receipt photo attached & QR checked',
+    scanOcrOffline: 'OCR engine unavailable offline—photo kept, please enter amount manually.',
+    storageQuotaWarn: 'Browser storage full: saved receipt details without the photo.',
     livePreviewTitle: 'Live Refund Estimate',
     eligibleYes: 'Eligible (Pre-tax ≥ ¥5,000)',
     eligibleNo: 'Below Minimum (Pre-tax must be ≥ ¥5,000)',
@@ -1424,6 +1454,315 @@ function summarizeTrip(trip, receipts = []) {
   };
 }
 
+// === src/receiptParser.js ===
+const STORE_MATCHERS = [
+  { id: 'donki', patterns: [/ドン[・.\s]?キホーテ/i, /don\s*quijote/i, /donki/i, /唐吉訶德/] },
+  { id: 'bic', patterns: [/ビックカメラ/i, /bic\s*camera/i] },
+  { id: 'matsukiyo', patterns: [/マツモトキヨシ/i, /マツキヨ/, /matsumoto\s*kiyoshi/i, /松本清/] },
+  { id: 'sundrug', patterns: [/サンドラッグ/i, /sundrug/i, /ツルハ/i, /tsuruha/i, /鶴羽/] },
+  { id: 'uniqlo', patterns: [/ユニクロ/i, /uniqlo/i, /\bgu\b/i, /ジーユー/] },
+  { id: 'muji', patterns: [/無印良品/, /\bmuji\b/i, /良品計画/] },
+  { id: 'yodobashi', patterns: [/ヨドバシ/i, /yodobashi/i, /友都八喜/] },
+  { id: 'dept', patterns: [/高島屋/, /takashimaya/i, /大丸/, /daimaru/i, /松坂屋/, /伊勢丹/, /isetan/i, /三越/, /mitsukoshi/i] },
+  { id: 'sugi', patterns: [/スギ薬局/, /\bsugi\b/i] },
+  { id: 'akachan', patterns: [/アカチャンホンポ/, /akachan\s*honpo/i, /阿卡將/] },
+  { id: '3coins', patterns: [/3coins/i, /コスモス/, /cosmos/i, /しまむら/, /shimamura/i] },
+  { id: 'mitsui', patterns: [/三井アウトレット/, /mitsui\s*outlet/i, /ららぽーと/, /lalaport/i] },
+  { id: 'montbell', patterns: [/モンベル/, /mont-?bell/i] },
+];
+
+function isSafeHttpUrl(url) {
+  if (!url || typeof url !== 'string') return false;
+  return /^https?:\/\/[^\s]+$/i.test(url.trim());
+}
+
+function detectPlatformFromUrl(url) {
+  if (!isSafeHttpUrl(url)) return null;
+  const lower = url.toLowerCase();
+  if (lower.includes('j-taxrefund') || lower.includes('jtaxrefund')) return 'jtaxrefund';
+  if (lower.includes('jprefund') || lower.includes('smartdetax')) return 'jprefund';
+  if (lower.includes('globalblue')) return 'globalblue';
+  if (lower.includes('pievat')) return 'pievat';
+  return null;
+}
+
+function detectPlatformFromText(text) {
+  if (!text) return null;
+  const lower = text.toLowerCase();
+  if (/j[-\s]?tax\s*refund|j&j\s*tax\s*free/i.test(lower)) return 'jtaxrefund';
+  if (/jprefund|smart\s*detax/i.test(lower)) return 'jprefund';
+  if (/global\s*blue/i.test(lower)) return 'globalblue';
+  if (/pie\s*vat/i.test(lower)) return 'pievat';
+  return null;
+}
+
+function extractDate(text) {
+  if (!text) return '';
+  // Normalize full-width digits
+  const normalized = text.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+
+  // ISO / slash / Japanese YYYY年M月D日
+  const isoMatch = normalized.match(/\b(202[4-9]|203\d)[\/\-.年](\d{1,2})[\/\-.月](\d{1,2})日?/);
+  if (isoMatch) {
+    const [, y, m, d] = isoMatch;
+    const mm = String(Number(m)).padStart(2, '0');
+    const dd = String(Number(d)).padStart(2, '0');
+    if (Number(m) >= 1 && Number(m) <= 12 && Number(d) >= 1 && Number(d) <= 31) {
+      return `${y}-${mm}-${dd}`;
+    }
+  }
+
+  // Reiwa era: 令和8年12月9日 -> 2018 + 8 = 2026
+  const reiwaMatch = normalized.match(/令和\s*(\d{1,2})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日?/);
+  if (reiwaMatch) {
+    const [, ry, m, d] = reiwaMatch;
+    const y = 2018 + Number(ry);
+    const mm = String(Number(m)).padStart(2, '0');
+    const dd = String(Number(d)).padStart(2, '0');
+    if (Number(m) >= 1 && Number(m) <= 12 && Number(d) >= 1 && Number(d) <= 31) {
+      return `${y}-${mm}-${dd}`;
+    }
+  }
+
+  return '';
+}
+
+function parseYenCandidatesFromLine(line) {
+  const normalized = line.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+  const out = [];
+  // Match ¥12,345 / ￥12345 / 12,345円 / 12,345
+  const regex = /(?:[¥￥]\s*([\d,]{3,9})|([\d,]{3,9})\s*円|\b(\d{1,3}(?:,\d{3})+)\b|\b(\d{4,7})\b)/g;
+  let m;
+  while ((m = regex.exec(normalized)) !== null) {
+    const raw = (m[1] || m[2] || m[3] || m[4] || '').replaceAll(',', '');
+    const val = Number(raw);
+    if (Number.isFinite(val) && val >= 500 && val <= 9999999) {
+      out.push(val);
+    }
+  }
+  return out;
+}
+
+function extractAmountIncl(text) {
+  if (!text) return 0;
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const priorityRegex = /(税込合計|お買上計|お買上げ計|合計|合\s*計|お支払い|お支払|請求金額|小計|grand\s*total|total\s*amount|\btotal\b|\bamount\b)/i;
+  const ignoreLineRegex = /(tel|電話|fax|〒|郵便|reg|レジ|staff|担当|card|会員|point|ポイント|お釣り|おつり|change|預り|お預り|日時|time|202\d)/i;
+
+  let priorityAmounts = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (priorityRegex.test(line) && !/小計|subtotal|税抜|免税対象外/i.test(line)) {
+      const nums = parseYenCandidatesFromLine(line);
+      if (nums.length) {
+        priorityAmounts.push(Math.max(...nums));
+      } else if (i + 1 < lines.length) {
+        const nextNums = parseYenCandidatesFromLine(lines[i + 1]);
+        if (nextNums.length) priorityAmounts.push(Math.max(...nextNums));
+      }
+    }
+  }
+  if (priorityAmounts.length) {
+    return Math.max(...priorityAmounts);
+  }
+
+  // Fallback: largest currency-marked amount (¥ / ￥ / 円 / comma-separated)
+  const fallback = [];
+  for (const line of lines) {
+    if (ignoreLineRegex.test(line)) continue;
+    const normalized = line.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+    const curRegex = /(?:[¥￥]\s*([\d,]{3,9})|([\d,]{3,9})\s*円|\b(\d{1,3}(?:,\d{3})+)\b)/g;
+    let m;
+    while ((m = curRegex.exec(normalized)) !== null) {
+      const val = Number((m[1] || m[2] || m[3]).replaceAll(',', ''));
+      if (val >= 1000 && val <= 9999999) fallback.push(val);
+    }
+  }
+  return fallback.length ? Math.max(...fallback) : 0;
+}
+
+function extractReceiptNo(text) {
+  if (!text) return '';
+  const m = text.match(/(?:No\.?|伝票|レシート|Slip|Doc\s*ID|Ref)[:：\s#]*([A-Za-z0-9\-]{4,20})/i);
+  return m ? m[1] : '';
+}
+
+function extractTaxRate(text) {
+  if (!text) return 0.1;
+  const has8 = /(?:8%|８%|軽減税率)/.test(text);
+  const has10 = /(?:10%|１０%|標準税率)/.test(text);
+  if (has8 && !has10) return 0.08;
+  return 0.1;
+}
+
+/**
+ * Parse Japanese/English receipt OCR text + optional decoded QR URL.
+ */
+function parseReceiptText(rawText = '', qrUrl = '', lang = 'zh') {
+  const safeQr = isSafeHttpUrl(qrUrl) ? qrUrl.trim() : '';
+  const text = String(rawText || '');
+
+  let matchedPreset = null;
+  for (const m of STORE_MATCHERS) {
+    if (m.patterns.some((re) => re.test(text))) {
+      matchedPreset = STORE_PRESETS.find((p) => p.id === m.id) || null;
+      break;
+    }
+  }
+
+  const qrPlatform = detectPlatformFromUrl(safeQr);
+  const textPlatform = detectPlatformFromText(text);
+  const platformId = qrPlatform || textPlatform || matchedPreset?.platformId || 'jtaxrefund';
+
+  let storeName = '';
+  if (matchedPreset) {
+    storeName = matchedPreset.name[lang] || matchedPreset.name.zh;
+  } else {
+    // Take first clean non-numeric header line if available
+    const firstLine = text
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find((l) => l.length >= 2 && l.length <= 40 && !/^\d+$/.test(l) && !/^https?:/i.test(l));
+    if (firstLine) storeName = firstLine;
+  }
+
+  const amountIncl = extractAmountIncl(text);
+  const purchaseDate = extractDate(text);
+  const taxRate = extractTaxRate(text);
+  const receiptNo = extractReceiptNo(text);
+  const storeFeePct =
+    matchedPreset && (!qrPlatform || qrPlatform === matchedPreset.platformId)
+      ? matchedPreset.defaultFeePct
+      : 0;
+
+  return {
+    storePresetId: matchedPreset ? matchedPreset.id : null,
+    storeName,
+    platformId: PLATFORMS[platformId] ? platformId : 'jtaxrefund',
+    storeFeePct,
+    amountIncl,
+    purchaseDate,
+    taxRate,
+    receiptNo,
+    qrUrl: safeQr,
+  };
+}
+
+// === src/scanner.js ===
+const loadedScripts = new Map();
+
+function loadScriptOnce(src) {
+  if (loadedScripts.has(src)) return loadedScripts.get(src);
+  const promise = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.async = true;
+    s.onload = () => resolve();
+    s.onerror = () => {
+      loadedScripts.delete(src);
+      reject(new Error(`Failed to load ${src}`));
+    };
+    document.head.appendChild(s);
+  });
+  loadedScripts.set(src, promise);
+  return promise;
+}
+
+function fileToImage(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Failed to read image file'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('Invalid image format'));
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Resize and compress a receipt photo in the browser so it fits comfortably in localStorage
+ * and produces crisp contrast for QR + OCR recognition.
+ */
+async function compressReceiptImage(file, maxWidth = 960, quality = 0.72) {
+  const img = await fileToImage(file);
+  const ratio = img.width > maxWidth ? maxWidth / img.width : 1;
+  const width = Math.max(1, Math.round(img.width * ratio));
+  const height = Math.max(1, Math.round(img.height * ratio));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(img, 0, 0, width, height);
+
+  const dataUrl = canvas.toDataURL('image/jpeg', quality);
+  const sizeKB = Math.round((dataUrl.length * 3) / 4 / 1024);
+  return { dataUrl, canvas, width, height, sizeKB };
+}
+
+/**
+ * Detect a QR code from a canvas using native BarcodeDetector or lazy-loaded jsQR.
+ */
+async function detectQrFromCanvas(canvas) {
+  try {
+    if (typeof window !== 'undefined' && 'BarcodeDetector' in window) {
+      const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+      const codes = await detector.detect(canvas);
+      if (codes && codes.length && codes[0].rawValue) {
+        return String(codes[0].rawValue).trim();
+      }
+    }
+  } catch {
+    // Fall through to jsQR
+  }
+
+  try {
+    if (typeof window !== 'undefined' && !window.jsQR) {
+      await loadScriptOnce('https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js');
+    }
+    if (typeof window !== 'undefined' && typeof window.jsQR === 'function') {
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const qr = window.jsQR(imgData.data, imgData.width, imgData.height);
+      if (qr && qr.data) return String(qr.data).trim();
+    }
+  } catch {
+    // Ignore offline QR library load failures cleanly
+  }
+
+  return '';
+}
+
+/**
+ * Run client-side Japanese + English OCR on a compressed receipt image via lazy-loaded Tesseract.js.
+ */
+async function recognizeReceiptOcr(dataUrl, onProgress) {
+  if (typeof window !== 'undefined' && !window.Tesseract) {
+    await loadScriptOnce('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
+  }
+  if (typeof window === 'undefined' || !window.Tesseract) {
+    throw new Error('OCR engine unavailable');
+  }
+
+  const res = await window.Tesseract.recognize(dataUrl, 'jpn+eng', {
+    logger: (m) => {
+      if (m && m.status === 'recognizing text' && typeof m.progress === 'number' && onProgress) {
+        onProgress(Math.round(m.progress * 100));
+      }
+    },
+  });
+  return res?.data?.text || '';
+}
+
 // === src/store.js ===
 const STORAGE_KEY = 'jp_tax_refund_v1';
 
@@ -1469,11 +1808,12 @@ function loadState(storage = typeof window !== 'undefined' ? window.localStorage
 }
 
 function saveState(state, storage = typeof window !== 'undefined' ? window.localStorage : null) {
-  if (!storage) return;
+  if (!storage) return { ok: true };
   try {
     storage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Ignore storage quota errors cleanly
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, quotaExceeded: true, error: err };
   }
 }
 
@@ -1521,6 +1861,8 @@ let ui = {
   faqSearch: '',
   faqCategory: 'all',
   formDraft: null,
+  scanStatus: null,
+  lightboxPhoto: null,
 };
 
 function escapeHtml(val) {
@@ -1554,7 +1896,16 @@ function showToast(msg) {
 }
 
 function persistAndRender() {
-  saveState(state);
+  const res = saveState(state);
+  if (!res.ok && res.quotaExceeded) {
+    // Strip photo from the most recent receipt if storage is full so text data persists
+    const withPhoto = state.receipts.find((r) => r.photoDataUrl);
+    if (withPhoto) {
+      withPhoto.photoDataUrl = '';
+      saveState(state);
+    }
+    showToast(t(state.lang, 'storageQuotaWarn'));
+  }
   render();
 }
 
@@ -1569,6 +1920,9 @@ function getDefaultDraft() {
     payoutMethod: state.trip.preferredPayout === 'cash' ? 'cash_airport' : 'card',
     receiptNo: '',
     notes: '',
+    photoDataUrl: '',
+    photoSizeKB: 0,
+    qrUrl: '',
   };
 }
 
@@ -1860,6 +2214,63 @@ function renderReceiptForm() {
         )}</button>
       </h3>
 
+      <div class="scan-box">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <strong style="color:var(--indigo);">${escapeHtml(t(lang, 'scanTitle'))}</strong>
+          <span class="muted" style="font-size:0.76rem;">${escapeHtml(t(lang, 'scanPrivacy'))}</span>
+        </div>
+        <div class="scan-btn-row">
+          <label class="btn btn-primary btn-sm file-label" for="rfCameraInput">
+            <span>${escapeHtml(t(lang, 'scanCameraBtn'))}</span>
+            <input type="file" id="rfCameraInput" accept="image/*" capture="environment" hidden />
+          </label>
+          <label class="btn btn-secondary btn-sm file-label" for="rfGalleryInput">
+            <span>${escapeHtml(t(lang, 'scanUploadBtn'))}</span>
+            <input type="file" id="rfGalleryInput" accept="image/*" hidden />
+          </label>
+          ${
+            draft.photoDataUrl
+              ? `<button type="button" class="btn btn-outline btn-sm" data-action="rescan-ocr">${escapeHtml(
+                  t(lang, 'scanRescanBtn')
+                )}</button>
+                <button type="button" class="btn btn-danger-ghost btn-sm" data-action="remove-receipt-photo">${escapeHtml(
+                  t(lang, 'scanRemovePhotoBtn')
+                )}</button>`
+              : ''
+          }
+        </div>
+        ${
+          ui.scanStatus
+            ? `<div class="alert alert-${escapeHtml(ui.scanStatus.tone || 'info')}" style="margin-top:10px; margin-bottom:0;">
+                <div class="alert-body">${escapeHtml(ui.scanStatus.msg)}</div>
+              </div>`
+            : ''
+        }
+        ${
+          draft.photoDataUrl || (draft.qrUrl && isSafeHttpUrl(draft.qrUrl))
+            ? `<div class="scan-preview-row">
+                ${
+                  draft.photoDataUrl
+                    ? `<button type="button" class="thumb-btn" data-action="preview-draft-photo" title="${escapeHtml(
+                        t(lang, 'viewPhotoBtn')
+                      )}">
+                        <img class="scan-thumb" src="${escapeHtml(draft.photoDataUrl)}" alt="Receipt preview" />
+                        <span class="muted">${draft.photoSizeKB ? `${draft.photoSizeKB} KB` : ''}</span>
+                      </button>`
+                    : ''
+                }
+                ${
+                  draft.qrUrl && isSafeHttpUrl(draft.qrUrl)
+                    ? `<a class="btn btn-outline btn-xs" href="${escapeHtml(
+                        draft.qrUrl
+                      )}" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, 'openQrLinkBtn'))}</a>`
+                    : ''
+                }
+              </div>`
+            : ''
+        }
+      </div>
+
       <div style="margin-bottom:14px;">
         <div class="muted" style="margin-bottom:8px; font-weight:700;">${escapeHtml(
           t(lang, 'quickPresetTitle')
@@ -2143,6 +2554,28 @@ function renderReceipts() {
                 </div>
 
                 ${r.notes ? `<div class="muted" style="margin-top:6px;">📝 ${escapeHtml(r.notes)}</div>` : ''}
+
+                ${
+                  r.photoDataUrl || (r.qrUrl && isSafeHttpUrl(r.qrUrl))
+                    ? `<div class="receipt-media-row">
+                        ${
+                          r.photoDataUrl
+                            ? `<button type="button" class="btn btn-ghost btn-xs" data-view-photo="${r.id}">
+                                <img class="receipt-thumb" src="${escapeHtml(r.photoDataUrl)}" alt="Receipt thumbnail" />
+                                <span>${escapeHtml(t(lang, 'viewPhotoBtn'))}</span>
+                              </button>`
+                            : ''
+                        }
+                        ${
+                          r.qrUrl && isSafeHttpUrl(r.qrUrl)
+                            ? `<a class="btn btn-outline btn-xs" href="${escapeHtml(
+                                r.qrUrl
+                              )}" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, 'openQrLinkBtn'))}</a>`
+                            : ''
+                        }
+                      </div>`
+                    : ''
+                }
 
                 <div class="receipt-actions">
                   ${
@@ -2707,6 +3140,32 @@ function render() {
       main.innerHTML = renderDashboard();
       break;
   }
+
+  let modal = document.getElementById('photoModal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'photoModal';
+    modal.className = 'photo-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+  }
+  if (ui.lightboxPhoto && ui.lightboxPhoto.src) {
+    modal.hidden = false;
+    modal.innerHTML = `
+      <div class="photo-modal-backdrop" data-action="close-photo-modal"></div>
+      <div class="photo-modal-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
+          <strong style="color:var(--indigo);">${escapeHtml(ui.lightboxPhoto.title || '')}</strong>
+          <button type="button" class="btn btn-outline btn-xs" data-action="close-photo-modal" aria-label="Close">✕</button>
+        </div>
+        <img class="photo-modal-img" src="${escapeHtml(ui.lightboxPhoto.src)}" alt="Saved receipt photo" />
+      </div>
+    `;
+  } else {
+    modal.hidden = true;
+    modal.innerHTML = '';
+  }
 }
 
 // Event Wiring (Delegated for clean, leak-free updates)
@@ -2749,6 +3208,32 @@ function handleGlobalClick(e) {
       ui.receiptFormOpen = false;
       ui.editingReceiptId = null;
       ui.formDraft = null;
+      ui.scanStatus = null;
+      render();
+      return;
+    }
+    if (action === 'remove-receipt-photo' && ui.formDraft) {
+      syncDraftFromForm();
+      ui.formDraft.photoDataUrl = '';
+      ui.formDraft.photoSizeKB = 0;
+      ui.scanStatus = null;
+      render();
+      return;
+    }
+    if (action === 'rescan-ocr' && ui.formDraft?.photoDataUrl) {
+      runOcrOnDraft();
+      return;
+    }
+    if (action === 'preview-draft-photo' && ui.formDraft?.photoDataUrl) {
+      ui.lightboxPhoto = {
+        src: ui.formDraft.photoDataUrl,
+        title: ui.formDraft.storeName || t(state.lang, 'viewPhotoBtn'),
+      };
+      render();
+      return;
+    }
+    if (action === 'close-photo-modal') {
+      ui.lightboxPhoto = null;
       render();
       return;
     }
@@ -2811,6 +3296,17 @@ function handleGlobalClick(e) {
     return;
   }
 
+  const viewPhotoBtn = targetEl.closest('[data-view-photo]');
+  if (viewPhotoBtn) {
+    const id = viewPhotoBtn.getAttribute('data-view-photo');
+    const r = state.receipts.find((item) => item.id === id);
+    if (r?.photoDataUrl) {
+      ui.lightboxPhoto = { src: r.photoDataUrl, title: r.storeName };
+      render();
+    }
+    return;
+  }
+
   const editBtn = targetEl.closest('[data-edit-receipt]');
   if (editBtn) {
     const id = editBtn.getAttribute('data-edit-receipt');
@@ -2862,6 +3358,7 @@ function syncDraftFromForm() {
 
   if (!storeEl) return;
   ui.formDraft = {
+    ...(ui.formDraft || {}),
     storeName: storeEl.value,
     platformId: platEl.value,
     purchaseDate: dateEl.value,
@@ -3005,6 +3502,12 @@ function handleGlobalChange(e) {
   if (id === 'calcTaxSelect') {
     ui.calcTaxRate = Number(target.value);
     render();
+    return;
+  }
+  if (id === 'rfCameraInput' || id === 'rfGalleryInput') {
+    const file = target.files?.[0];
+    target.value = '';
+    if (file) handleReceiptImageSelected(file);
   }
 }
 
@@ -3033,6 +3536,7 @@ function handleGlobalSubmit(e) {
   ui.receiptFormOpen = false;
   ui.editingReceiptId = null;
   ui.formDraft = null;
+  ui.scanStatus = null;
   persistAndRender();
 }
 
@@ -3103,6 +3607,89 @@ function initStaticControls() {
   document.addEventListener('change', handleGlobalChange);
   document.addEventListener('submit', handleGlobalSubmit);
 }
+
+async function applyParsedReceipt(rawText, qrUrl) {
+  const parsed = parseReceiptText(rawText, qrUrl, state.lang);
+  const current = ui.formDraft || getDefaultDraft();
+  ui.formDraft = {
+    ...current,
+    storeName: parsed.storeName || current.storeName,
+    platformId: parsed.platformId || current.platformId,
+    storeFeePct: parsed.storePresetId ? parsed.storeFeePct : current.storeFeePct,
+    amountIncl: parsed.amountIncl > 0 ? parsed.amountIncl : current.amountIncl,
+    purchaseDate: parsed.purchaseDate || current.purchaseDate,
+    taxRate: parsed.taxRate || current.taxRate,
+    receiptNo: parsed.receiptNo || current.receiptNo,
+    qrUrl: parsed.qrUrl || current.qrUrl || '',
+    payoutMethod:
+      parsed.platformId === 'pievat'
+        ? 'pie_wallet'
+        : current.payoutMethod,
+  };
+  const summaryParts = [];
+  if (ui.formDraft.storeName) summaryParts.push(ui.formDraft.storeName);
+  if (parsed.amountIncl > 0) summaryParts.push(fmtJpy(parsed.amountIncl));
+  if (parsed.purchaseDate) summaryParts.push(parsed.purchaseDate);
+  ui.scanStatus = {
+    tone: 'success',
+    msg:
+      t(state.lang, 'scanAutoFillDone') +
+      (summaryParts.length ? ' — ' + summaryParts.join(' • ') : ''),
+  };
+  render();
+}
+
+async function runOcrOnDraft() {
+  if (!ui.formDraft?.photoDataUrl) return;
+  syncDraftFromForm();
+  ui.scanStatus = { tone: 'info', msg: t(state.lang, 'scanOcrRunning') + ' (0%)…' };
+  render();
+  try {
+    const text = await recognizeReceiptOcr(ui.formDraft.photoDataUrl, (pct) => {
+      ui.scanStatus = { tone: 'info', msg: t(state.lang, 'scanOcrRunning') + ' (' + pct + '%)…' };
+      const box = document.querySelector('#receiptFormCard .scan-box .alert-body');
+      if (box) box.textContent = ui.scanStatus.msg;
+    });
+    await applyParsedReceipt(text, ui.formDraft.qrUrl || '');
+  } catch {
+    ui.scanStatus = { tone: 'warn', msg: t(state.lang, 'scanOcrOffline') };
+    render();
+  }
+}
+
+async function handleReceiptImageSelected(file) {
+  syncDraftFromForm();
+  ui.scanStatus = { tone: 'info', msg: t(state.lang, 'scanReadingImg') };
+  render();
+  try {
+    const { dataUrl, canvas, sizeKB } = await compressReceiptImage(file);
+    ui.formDraft = {
+      ...(ui.formDraft || getDefaultDraft()),
+      photoDataUrl: dataUrl,
+      photoSizeKB: sizeKB,
+    };
+    ui.scanStatus = { tone: 'info', msg: t(state.lang, 'scanQrChecking') };
+    render();
+
+    const qrRaw = await detectQrFromCanvas(canvas);
+    const safeQr = isSafeHttpUrl(qrRaw) ? qrRaw : '';
+    if (safeQr) {
+      ui.formDraft.qrUrl = safeQr;
+    }
+
+    await runOcrOnDraft();
+  } catch (err) {
+    ui.scanStatus = { tone: 'error', msg: err?.message || 'Image load failed' };
+    render();
+  }
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && ui.lightboxPhoto) {
+    ui.lightboxPhoto = null;
+    render();
+  }
+});
 
 initStaticControls();
 render();

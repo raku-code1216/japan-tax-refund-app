@@ -44,11 +44,12 @@ export function loadState(storage = typeof window !== 'undefined' ? window.local
 }
 
 export function saveState(state, storage = typeof window !== 'undefined' ? window.localStorage : null) {
-  if (!storage) return;
+  if (!storage) return { ok: true };
   try {
     storage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Ignore storage quota errors cleanly
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, quotaExceeded: true, error: err };
   }
 }
 

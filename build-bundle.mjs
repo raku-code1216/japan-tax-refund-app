@@ -7,11 +7,14 @@ const files = [
   'src/data/domain.js',
   'src/i18n.js',
   'src/calculator.js',
+  'src/receiptParser.js',
+  'src/scanner.js',
   'src/store.js',
   'src/main.js',
 ];
 
-function stripModuleSyntax(code) {
+function stripModuleSyntax(rawCode) {
+  const code = rawCode.replace(/^\uFEFF/, '');
   let out = code.replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];?\r?\n/gm, '');
   out = out.replace(/^export\s+(?=(?:const|let|var|function|async\s+function|class)\b)/gm, '');
   return out;

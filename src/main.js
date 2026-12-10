@@ -13,6 +13,12 @@ import {
   summarizeTrip,
 } from './calculator.js';
 import { pick, t } from './i18n.js';
+import { isSafeHttpUrl, parseReceiptText } from './receiptParser.js';
+import {
+  compressReceiptImage,
+  detectQrFromCanvas,
+  recognizeReceiptOcr,
+} from './scanner.js';
 import {
   createDefaultState,
   createDemoState,
@@ -38,6 +44,8 @@ let ui = {
   faqSearch: '',
   faqCategory: 'all',
   formDraft: null,
+  scanStatus: null,
+  lightboxPhoto: null,
 };
 
 function escapeHtml(val) {
@@ -71,7 +79,16 @@ function showToast(msg) {
 }
 
 function persistAndRender() {
-  saveState(state);
+  const res = saveState(state);
+  if (!res.ok && res.quotaExceeded) {
+    // Strip photo from the most recent receipt if storage is full so text data persists
+    const withPhoto = state.receipts.find((r) => r.photoDataUrl);
+    if (withPhoto) {
+      withPhoto.photoDataUrl = '';
+      saveState(state);
+    }
+    showToast(t(state.lang, 'storageQuotaWarn'));
+  }
   render();
 }
 
@@ -86,6 +103,9 @@ function getDefaultDraft() {
     payoutMethod: state.trip.preferredPayout === 'cash' ? 'cash_airport' : 'card',
     receiptNo: '',
     notes: '',
+    photoDataUrl: '',
+    photoSizeKB: 0,
+    qrUrl: '',
   };
 }
 
@@ -377,6 +397,63 @@ function renderReceiptForm() {
         )}</button>
       </h3>
 
+      <div class="scan-box">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <strong style="color:var(--indigo);">${escapeHtml(t(lang, 'scanTitle'))}</strong>
+          <span class="muted" style="font-size:0.76rem;">${escapeHtml(t(lang, 'scanPrivacy'))}</span>
+        </div>
+        <div class="scan-btn-row">
+          <label class="btn btn-primary btn-sm file-label" for="rfCameraInput">
+            <span>${escapeHtml(t(lang, 'scanCameraBtn'))}</span>
+            <input type="file" id="rfCameraInput" accept="image/*" capture="environment" hidden />
+          </label>
+          <label class="btn btn-secondary btn-sm file-label" for="rfGalleryInput">
+            <span>${escapeHtml(t(lang, 'scanUploadBtn'))}</span>
+            <input type="file" id="rfGalleryInput" accept="image/*" hidden />
+          </label>
+          ${
+            draft.photoDataUrl
+              ? `<button type="button" class="btn btn-outline btn-sm" data-action="rescan-ocr">${escapeHtml(
+                  t(lang, 'scanRescanBtn')
+                )}</button>
+                <button type="button" class="btn btn-danger-ghost btn-sm" data-action="remove-receipt-photo">${escapeHtml(
+                  t(lang, 'scanRemovePhotoBtn')
+                )}</button>`
+              : ''
+          }
+        </div>
+        ${
+          ui.scanStatus
+            ? `<div class="alert alert-${escapeHtml(ui.scanStatus.tone || 'info')}" style="margin-top:10px; margin-bottom:0;">
+                <div class="alert-body">${escapeHtml(ui.scanStatus.msg)}</div>
+              </div>`
+            : ''
+        }
+        ${
+          draft.photoDataUrl || (draft.qrUrl && isSafeHttpUrl(draft.qrUrl))
+            ? `<div class="scan-preview-row">
+                ${
+                  draft.photoDataUrl
+                    ? `<button type="button" class="thumb-btn" data-action="preview-draft-photo" title="${escapeHtml(
+                        t(lang, 'viewPhotoBtn')
+                      )}">
+                        <img class="scan-thumb" src="${escapeHtml(draft.photoDataUrl)}" alt="Receipt preview" />
+                        <span class="muted">${draft.photoSizeKB ? `${draft.photoSizeKB} KB` : ''}</span>
+                      </button>`
+                    : ''
+                }
+                ${
+                  draft.qrUrl && isSafeHttpUrl(draft.qrUrl)
+                    ? `<a class="btn btn-outline btn-xs" href="${escapeHtml(
+                        draft.qrUrl
+                      )}" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, 'openQrLinkBtn'))}</a>`
+                    : ''
+                }
+              </div>`
+            : ''
+        }
+      </div>
+
       <div style="margin-bottom:14px;">
         <div class="muted" style="margin-bottom:8px; font-weight:700;">${escapeHtml(
           t(lang, 'quickPresetTitle')
@@ -660,6 +737,28 @@ function renderReceipts() {
                 </div>
 
                 ${r.notes ? `<div class="muted" style="margin-top:6px;">📝 ${escapeHtml(r.notes)}</div>` : ''}
+
+                ${
+                  r.photoDataUrl || (r.qrUrl && isSafeHttpUrl(r.qrUrl))
+                    ? `<div class="receipt-media-row">
+                        ${
+                          r.photoDataUrl
+                            ? `<button type="button" class="btn btn-ghost btn-xs" data-view-photo="${r.id}">
+                                <img class="receipt-thumb" src="${escapeHtml(r.photoDataUrl)}" alt="Receipt thumbnail" />
+                                <span>${escapeHtml(t(lang, 'viewPhotoBtn'))}</span>
+                              </button>`
+                            : ''
+                        }
+                        ${
+                          r.qrUrl && isSafeHttpUrl(r.qrUrl)
+                            ? `<a class="btn btn-outline btn-xs" href="${escapeHtml(
+                                r.qrUrl
+                              )}" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, 'openQrLinkBtn'))}</a>`
+                            : ''
+                        }
+                      </div>`
+                    : ''
+                }
 
                 <div class="receipt-actions">
                   ${
@@ -1224,6 +1323,32 @@ function render() {
       main.innerHTML = renderDashboard();
       break;
   }
+
+  let modal = document.getElementById('photoModal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'photoModal';
+    modal.className = 'photo-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+  }
+  if (ui.lightboxPhoto && ui.lightboxPhoto.src) {
+    modal.hidden = false;
+    modal.innerHTML = `
+      <div class="photo-modal-backdrop" data-action="close-photo-modal"></div>
+      <div class="photo-modal-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
+          <strong style="color:var(--indigo);">${escapeHtml(ui.lightboxPhoto.title || '')}</strong>
+          <button type="button" class="btn btn-outline btn-xs" data-action="close-photo-modal" aria-label="Close">✕</button>
+        </div>
+        <img class="photo-modal-img" src="${escapeHtml(ui.lightboxPhoto.src)}" alt="Saved receipt photo" />
+      </div>
+    `;
+  } else {
+    modal.hidden = true;
+    modal.innerHTML = '';
+  }
 }
 
 // Event Wiring (Delegated for clean, leak-free updates)
@@ -1266,6 +1391,32 @@ function handleGlobalClick(e) {
       ui.receiptFormOpen = false;
       ui.editingReceiptId = null;
       ui.formDraft = null;
+      ui.scanStatus = null;
+      render();
+      return;
+    }
+    if (action === 'remove-receipt-photo' && ui.formDraft) {
+      syncDraftFromForm();
+      ui.formDraft.photoDataUrl = '';
+      ui.formDraft.photoSizeKB = 0;
+      ui.scanStatus = null;
+      render();
+      return;
+    }
+    if (action === 'rescan-ocr' && ui.formDraft?.photoDataUrl) {
+      runOcrOnDraft();
+      return;
+    }
+    if (action === 'preview-draft-photo' && ui.formDraft?.photoDataUrl) {
+      ui.lightboxPhoto = {
+        src: ui.formDraft.photoDataUrl,
+        title: ui.formDraft.storeName || t(state.lang, 'viewPhotoBtn'),
+      };
+      render();
+      return;
+    }
+    if (action === 'close-photo-modal') {
+      ui.lightboxPhoto = null;
       render();
       return;
     }
@@ -1328,6 +1479,17 @@ function handleGlobalClick(e) {
     return;
   }
 
+  const viewPhotoBtn = targetEl.closest('[data-view-photo]');
+  if (viewPhotoBtn) {
+    const id = viewPhotoBtn.getAttribute('data-view-photo');
+    const r = state.receipts.find((item) => item.id === id);
+    if (r?.photoDataUrl) {
+      ui.lightboxPhoto = { src: r.photoDataUrl, title: r.storeName };
+      render();
+    }
+    return;
+  }
+
   const editBtn = targetEl.closest('[data-edit-receipt]');
   if (editBtn) {
     const id = editBtn.getAttribute('data-edit-receipt');
@@ -1379,6 +1541,7 @@ function syncDraftFromForm() {
 
   if (!storeEl) return;
   ui.formDraft = {
+    ...(ui.formDraft || {}),
     storeName: storeEl.value,
     platformId: platEl.value,
     purchaseDate: dateEl.value,
@@ -1522,6 +1685,12 @@ function handleGlobalChange(e) {
   if (id === 'calcTaxSelect') {
     ui.calcTaxRate = Number(target.value);
     render();
+    return;
+  }
+  if (id === 'rfCameraInput' || id === 'rfGalleryInput') {
+    const file = target.files?.[0];
+    target.value = '';
+    if (file) handleReceiptImageSelected(file);
   }
 }
 
@@ -1550,6 +1719,7 @@ function handleGlobalSubmit(e) {
   ui.receiptFormOpen = false;
   ui.editingReceiptId = null;
   ui.formDraft = null;
+  ui.scanStatus = null;
   persistAndRender();
 }
 
@@ -1620,6 +1790,89 @@ function initStaticControls() {
   document.addEventListener('change', handleGlobalChange);
   document.addEventListener('submit', handleGlobalSubmit);
 }
+
+async function applyParsedReceipt(rawText, qrUrl) {
+  const parsed = parseReceiptText(rawText, qrUrl, state.lang);
+  const current = ui.formDraft || getDefaultDraft();
+  ui.formDraft = {
+    ...current,
+    storeName: parsed.storeName || current.storeName,
+    platformId: parsed.platformId || current.platformId,
+    storeFeePct: parsed.storePresetId ? parsed.storeFeePct : current.storeFeePct,
+    amountIncl: parsed.amountIncl > 0 ? parsed.amountIncl : current.amountIncl,
+    purchaseDate: parsed.purchaseDate || current.purchaseDate,
+    taxRate: parsed.taxRate || current.taxRate,
+    receiptNo: parsed.receiptNo || current.receiptNo,
+    qrUrl: parsed.qrUrl || current.qrUrl || '',
+    payoutMethod:
+      parsed.platformId === 'pievat'
+        ? 'pie_wallet'
+        : current.payoutMethod,
+  };
+  const summaryParts = [];
+  if (ui.formDraft.storeName) summaryParts.push(ui.formDraft.storeName);
+  if (parsed.amountIncl > 0) summaryParts.push(fmtJpy(parsed.amountIncl));
+  if (parsed.purchaseDate) summaryParts.push(parsed.purchaseDate);
+  ui.scanStatus = {
+    tone: 'success',
+    msg:
+      t(state.lang, 'scanAutoFillDone') +
+      (summaryParts.length ? ' — ' + summaryParts.join(' • ') : ''),
+  };
+  render();
+}
+
+async function runOcrOnDraft() {
+  if (!ui.formDraft?.photoDataUrl) return;
+  syncDraftFromForm();
+  ui.scanStatus = { tone: 'info', msg: t(state.lang, 'scanOcrRunning') + ' (0%)…' };
+  render();
+  try {
+    const text = await recognizeReceiptOcr(ui.formDraft.photoDataUrl, (pct) => {
+      ui.scanStatus = { tone: 'info', msg: t(state.lang, 'scanOcrRunning') + ' (' + pct + '%)…' };
+      const box = document.querySelector('#receiptFormCard .scan-box .alert-body');
+      if (box) box.textContent = ui.scanStatus.msg;
+    });
+    await applyParsedReceipt(text, ui.formDraft.qrUrl || '');
+  } catch {
+    ui.scanStatus = { tone: 'warn', msg: t(state.lang, 'scanOcrOffline') };
+    render();
+  }
+}
+
+async function handleReceiptImageSelected(file) {
+  syncDraftFromForm();
+  ui.scanStatus = { tone: 'info', msg: t(state.lang, 'scanReadingImg') };
+  render();
+  try {
+    const { dataUrl, canvas, sizeKB } = await compressReceiptImage(file);
+    ui.formDraft = {
+      ...(ui.formDraft || getDefaultDraft()),
+      photoDataUrl: dataUrl,
+      photoSizeKB: sizeKB,
+    };
+    ui.scanStatus = { tone: 'info', msg: t(state.lang, 'scanQrChecking') };
+    render();
+
+    const qrRaw = await detectQrFromCanvas(canvas);
+    const safeQr = isSafeHttpUrl(qrRaw) ? qrRaw : '';
+    if (safeQr) {
+      ui.formDraft.qrUrl = safeQr;
+    }
+
+    await runOcrOnDraft();
+  } catch (err) {
+    ui.scanStatus = { tone: 'error', msg: err?.message || 'Image load failed' };
+    render();
+  }
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && ui.lightboxPhoto) {
+    ui.lightboxPhoto = null;
+    render();
+  }
+});
 
 initStaticControls();
 render();
