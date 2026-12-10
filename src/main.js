@@ -8,8 +8,11 @@ import {
 import {
   analyzeTripAlerts,
   calculateRefund,
+  STATUS_ORDER,
   getReceiptNextStep,
+  getReceiptStepDetail,
   resolveCashKiosk,
+  stepReceiptStatus,
   summarizeTrip,
 } from './calculator.js';
 import { pick, t } from './i18n.js';
@@ -26,8 +29,6 @@ import {
   saveState,
   validateImportedPayload,
 } from './store.js';
-
-const STATUS_ORDER = ['purchased', 'registered', 'customs_cleared', 'refunded'];
 
 let state = loadState();
 let ui = {
@@ -46,6 +47,8 @@ let ui = {
   formDraft: null,
   scanStatus: null,
   lightboxPhoto: null,
+  activeGuidePhase: 0,
+  guideShowAll: false,
 };
 
 function escapeHtml(val) {
@@ -538,6 +541,16 @@ function renderReceiptForm() {
           <label for="rfReceiptNo">${escapeHtml(t(lang, 'receiptNoLabel'))}</label>
           <input id="rfReceiptNo" class="input" type="text" value="${escapeHtml(draft.receiptNo)}" />
         </div>
+        ${
+          ui.editingReceiptId
+            ? `<div class="field span-2">
+                <label for="rfStatus">${escapeHtml(t(lang, 'statusFieldLabel'))}</label>
+                <select id="rfStatus" class="select">
+                  ${STATUS_ORDER.map((st) => `<option value="${st}" ${draft.status === st ? 'selected' : ''}>${escapeHtml(t(lang, 'statusLabels')[st])}</option>`).join('')}
+                </select>
+              </div>`
+            : ''
+        }
         <div class="field span-2">
           <label for="rfNotes">${escapeHtml(t(lang, 'notesLabel'))}</label>
           <input id="rfNotes" class="input" type="text" value="${escapeHtml(draft.notes)}" />
@@ -725,16 +738,29 @@ function renderReceipts() {
                   </div>
                 </div>
 
-                <div class="stepper" aria-label="Refund Progress">
+                <div class="stepper" role="group" aria-label="Refund Progress">
                   ${STATUS_ORDER.map((st, idx) => {
                     const cls = idx < stepIdx ? 'done' : idx === stepIdx ? 'current' : '';
-                    return `<div class="step-pill ${cls}">${escapeHtml(statusLabels[st])}</div>`;
+                    const prefix = idx < stepIdx ? '✓ ' : idx === stepIdx ? '● ' : '';
+                    return `<button type="button" class="step-pill ${cls}" data-set-receipt-status="${r.id}" data-status="${st}" title="${escapeHtml(t(lang, 'stepClickHint'))}">${prefix}${escapeHtml(statusLabels[st])}</button>`;
                   }).join('')}
                 </div>
+                <div class="muted step-hint">${escapeHtml(t(lang, 'stepClickHint'))}</div>
 
-                <div class="next-action-box">
-                  <strong>${escapeHtml(t(lang, 'nextStepLabel'))}：</strong>${escapeHtml(nextStep)}
-                </div>
+                ${(() => {
+                  const detail = getReceiptStepDetail(r, state.trip.airportCode, lang);
+                  return `
+                    <div class="step-detail-card">
+                      <div class="step-detail-head">
+                        <span class="badge badge-indigo">STEP ${detail.stepNumber} / ${detail.totalSteps}</span>
+                        <strong>${escapeHtml(detail.title)}</strong>
+                      </div>
+                      <div class="step-detail-row"><strong>${escapeHtml(t(lang, 'nextStepLabel'))}：</strong>${escapeHtml(detail.action)}</div>
+                      <div class="step-detail-row caution"><strong>${escapeHtml(t(lang, 'stepCautionLabel'))}：</strong>${escapeHtml(detail.caution)}</div>
+                      <div class="step-detail-row muted"><strong>${escapeHtml(t(lang, 'stepNextPreviewLabel'))}：</strong>${escapeHtml(detail.nextPreview)}</div>
+                    </div>
+                  `;
+                })()}
 
                 ${r.notes ? `<div class="muted" style="margin-top:6px;">📝 ${escapeHtml(r.notes)}</div>` : ''}
 
@@ -762,10 +788,17 @@ function renderReceipts() {
 
                 <div class="receipt-actions">
                   ${
+                    stepIdx > 0
+                      ? `<button type="button" class="btn btn-outline btn-sm" data-revert-receipt="${r.id}">${escapeHtml(
+                          t(lang, 'revertStatusBtn')
+                        )}</button>`
+                      : ''
+                  }
+                  ${
                     stepIdx < STATUS_ORDER.length - 1
                       ? `<button type="button" class="btn btn-success btn-sm" data-advance-receipt="${r.id}">${escapeHtml(
                           t(lang, 'advanceStatusBtn')
-                        )} →</button>`
+                        )}</button>`
                       : ''
                   }
                   <button type="button" class="btn btn-outline btn-sm" data-edit-receipt="${r.id}">${escapeHtml(
@@ -783,6 +816,123 @@ function renderReceipts() {
   `;
 }
 
+function renderPhaseExtras(phaseId, airport, usedPlatforms, lang) {
+  if (phaseId === 'platform_reg') {
+    return `
+      <div style="margin-top:14px;">
+        <div style="font-weight:800; color:var(--indigo); margin-bottom:8px;">${escapeHtml(t(lang, 'platformChecklistTitle'))}</div>
+        ${Object.values(PLATFORMS)
+          .map((p) => {
+            const inTrip = usedPlatforms.has(p.id);
+            const steps = pick(lang, p.steps);
+            const pitfalls = pick(lang, p.pitfalls);
+            return `
+            <details class="accordion" ${inTrip ? 'open' : ''}>
+              <summary>
+                <span>${escapeHtml(pick(lang, p.name))}</span>
+                <span style="display:flex; gap:6px; align-items:center;">
+                  ${inTrip ? `<span class="badge badge-green">${lang === 'zh' ? '你有用到' : 'In Your Trip'}</span>` : ''}
+                  <span class="badge ${p.requiresApp ? 'badge-purple' : 'badge-indigo'}">${escapeHtml(
+                    t(lang, p.requiresApp ? 'appRequiredBadge' : 'webOnlyBadge')
+                  )}</span>
+                </span>
+              </summary>
+              <div class="accordion-body">
+                <ol class="step-ol">
+                  ${steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}
+                </ol>
+                <div style="margin-top:10px; font-weight:700; color:var(--amber);">⚠️ ${
+                  lang === 'zh' ? '平台防雷重點' : 'Watch-Outs'
+                }</div>
+                <ul class="pill-list">
+                  ${pitfalls.map((pit) => `<li>${escapeHtml(pit)}</li>`).join('')}
+                </ul>
+                <div style="margin-top:10px;">
+                  <a class="btn btn-outline btn-xs" href="${p.url}" target="_blank" rel="noopener noreferrer">${escapeHtml(
+                    t(lang, 'openOfficialSite')
+                  )} ↗</a>
+                </div>
+              </div>
+            </details>
+          `;
+          })
+          .join('')}
+      </div>
+    `;
+  }
+
+  if (phaseId === 'airport_day') {
+    return `
+      <div style="margin-top:14px;">
+        <div class="alert ${airport.vjwWifi ? 'alert-info' : 'alert-warn'}">
+          <div class="alert-title">✈️ ${escapeHtml(pick(lang, airport.name))} — ${escapeHtml(t(lang, 'customsSimTitle'))}</div>
+          <div class="alert-body">
+            ${
+              airport.vjwWifi
+                ? lang === 'zh'
+                  ? '支援免排隊技巧：抵達出發大廳後，連上專用 Wi-Fi「<code>Customs_WiFi_For_TaxRefund</code>」打開 Visit Japan Web 確認清單送出即可直接判定綠燈／紅燈（仍須於託運行李前完成）。亦可走實體海關 KIOSK 刷護照。'
+                  : 'Supports fast VJW flow: Connect to "<code>Customs_WiFi_For_TaxRefund</code>" in the departure lobby, confirm in Visit Japan Web for instant Green/Red status (still BEFORE baggage drop), or use physical KIOSKs.'
+                : lang === 'zh'
+                ? '此機場無 Visit Japan Web 專用 Wi-Fi，請在託運行李前務必前往實體海關 KIOSK 機台或海關櫃檯刷護照查驗。'
+                : 'VJW Customs Wi-Fi is not available here. Use physical customs KIOSKs or staffed counters BEFORE checking bags.'
+            }
+          </div>
+        </div>
+
+        <div class="chip-row">
+          <button type="button" class="chip ${ui.customsLight === 'green' ? 'active' : ''}" data-sim-light="green">${escapeHtml(
+            t(lang, 'greenLightBtn')
+          )}</button>
+          <button type="button" class="chip ${ui.customsLight === 'red' ? 'active' : ''}" data-sim-light="red">${escapeHtml(
+            t(lang, 'redLightBtn')
+          )}</button>
+        </div>
+
+        <div class="sim-box ${ui.customsLight}">
+          <strong>${escapeHtml(t(lang, ui.customsLight === 'green' ? 'greenLightBtn' : 'redLightBtn'))}</strong>
+          <p style="margin:6px 0 0; font-size:0.88rem;">${escapeHtml(
+            t(lang, ui.customsLight === 'green' ? 'greenLightDesc' : 'redLightDesc')
+          )}</p>
+        </div>
+
+        <div style="font-weight:800; color:var(--indigo); margin:14px 0 8px;">${escapeHtml(t(lang, 'airsideKioskTitle'))} (${escapeHtml(airport.code)})</div>
+        <div class="grid-2">
+          <div class="alert ${airport.cashJapan ? 'alert-success' : 'alert-error'}" style="margin:0;">
+            <div class="alert-title">Cash Japan ${airport.cashJapan ? '✅' : '❌'}</div>
+            <div class="alert-body">
+              ${
+                airport.cashJapan
+                  ? lang === 'zh'
+                    ? '支援平台：J-TaxRefund、JPrefund、Global Blue。過安檢後刷護照領現（約扣退稅額 10% 並捨去零頭）。'
+                    : 'Supports J-TaxRefund, JPrefund, Global Blue airside after security (~10% of tax fee).'
+                  : lang === 'zh'
+                  ? '此機場無 Cash Japan 機台（Global Blue 無法領現）。'
+                  : 'No Cash Japan kiosks at this airport (Global Blue cash unavailable).'
+              }
+            </div>
+          </div>
+          <div class="alert ${airport.selfTaxRefund ? 'alert-success' : 'alert-error'}" style="margin:0;">
+            <div class="alert-title">Self Tax Refund ${airport.selfTaxRefund ? '✅' : '❌'}</div>
+            <div class="alert-body">
+              ${
+                airport.selfTaxRefund
+                  ? lang === 'zh'
+                    ? '支援平台：J-TaxRefund、JPrefund（不支援 Global Blue）。過安檢後刷護照領現（約扣未稅額 1.1%）。'
+                    : 'Supports J-TaxRefund & JPrefund (NOT Global Blue). ~1.1% of pre-tax fee.'
+                  : lang === 'zh'
+                  ? '此機場無 Self Tax Refund 機台。'
+                  : 'No Self Tax Refund kiosks at this airport.'
+              }
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  return '';
+}
+
 function renderGuide() {
   const lang = state.lang;
   const airport = AIRPORTS[state.trip.airportCode] || AIRPORTS.NRT;
@@ -791,14 +941,26 @@ function renderGuide() {
   const allChecklistItems = GUIDE_PHASES.flatMap((p) => p.items);
   const doneCount = allChecklistItems.filter((item) => state.checklistDone[item.id]).length;
   const pct = Math.round((doneCount / allChecklistItems.length) * 100);
+  const activeIdx = Math.max(0, Math.min(GUIDE_PHASES.length - 1, ui.activeGuidePhase || 0));
+  const phasesToRender = ui.guideShowAll ? GUIDE_PHASES : [GUIDE_PHASES[activeIdx]];
 
   return `
     <div class="page-header">
       <div>
         <h2 class="page-title">${escapeHtml(t(lang, 'guideTitle'))}</h2>
-        <p class="page-subtitle">${escapeHtml(pick(lang, airport.name))} • ${doneCount}/${
-    allChecklistItems.length
-  } (${pct}%)</p>
+        <p class="page-subtitle">${escapeHtml(pick(lang, airport.name))} • ${doneCount}/${allChecklistItems.length} (${pct}%)</p>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-secondary btn-sm" data-action="toggle-guide-mode">
+          ${escapeHtml(t(lang, ui.guideShowAll ? 'guideFocusMode' : 'guideShowAll'))}
+        </button>
+        ${
+          doneCount > 0
+            ? `<button type="button" class="btn btn-outline btn-sm" data-action="reset-checklist">${escapeHtml(
+                t(lang, 'resetChecklistBtn')
+              )}</button>`
+            : ''
+        }
       </div>
     </div>
 
@@ -807,149 +969,79 @@ function renderGuide() {
       <div class="alert-body">${escapeHtml(t(lang, 'criticalWarningBody'))}</div>
     </div>
 
-    <section class="card">
-      <h3 class="card-title">${escapeHtml(t(lang, 'customsSimTitle'))}</h3>
-      <div class="alert ${airport.vjwWifi ? 'alert-info' : 'alert-warn'}">
-        <div class="alert-title">✈️ ${escapeHtml(pick(lang, airport.name))}</div>
-        <div class="alert-body">
-          ${
-            airport.vjwWifi
-              ? lang === 'zh'
-                ? '支援免排隊技巧：抵達出發大廳後，連上專用 Wi-Fi「<code>Customs_WiFi_For_TaxRefund</code>」打開 Visit Japan Web 確認清單送出即可直接判定綠燈／紅燈（仍須於託運行李前完成）。亦可走實體海關 KIOSK 刷護照。'
-                : 'Supports fast VJW flow: Connect to "<code>Customs_WiFi_For_TaxRefund</code>" in the departure lobby, confirm in Visit Japan Web for instant Green/Red status (still BEFORE baggage drop), or use physical KIOSKs.'
-              : lang === 'zh'
-              ? '此機場無 Visit Japan Web 專用 Wi-Fi，請在託運行李前務必前往實體海關 KIOSK 機台或海關櫃檯刷護照查驗。'
-              : 'VJW Customs Wi-Fi is not available here. Use physical customs KIOSKs or staffed counters BEFORE checking bags.'
-          }
-        </div>
-      </div>
-
-      <div class="chip-row">
-        <button type="button" class="chip ${ui.customsLight === 'green' ? 'active' : ''}" data-sim-light="green">${escapeHtml(
-    t(lang, 'greenLightBtn')
-  )}</button>
-        <button type="button" class="chip ${ui.customsLight === 'red' ? 'active' : ''}" data-sim-light="red">${escapeHtml(
-    t(lang, 'redLightBtn')
-  )}</button>
-      </div>
-
-      <div class="sim-box ${ui.customsLight}">
-        <strong>${escapeHtml(
-          t(lang, ui.customsLight === 'green' ? 'greenLightBtn' : 'redLightBtn')
-        )}</strong>
-        <p style="margin:6px 0 0; font-size:0.88rem;">${escapeHtml(
-          t(lang, ui.customsLight === 'green' ? 'greenLightDesc' : 'redLightDesc')
-        )}</p>
-      </div>
-    </section>
-
-    <section class="card">
-      <h3 class="card-title">${escapeHtml(t(lang, 'airsideKioskTitle'))} (${escapeHtml(airport.code)})</h3>
-      <div class="grid-2">
-        <div class="alert ${airport.cashJapan ? 'alert-success' : 'alert-error'}" style="margin:0;">
-          <div class="alert-title">Cash Japan ${airport.cashJapan ? '✅' : '❌'}</div>
-          <div class="alert-body">
-            ${
-              airport.cashJapan
-                ? lang === 'zh'
-                  ? '支援平台：J-TaxRefund、JPrefund、Global Blue。過安檢後刷護照領現（約扣退稅額 10% 並捨去零頭）。'
-                  : 'Supports J-TaxRefund, JPrefund, Global Blue airside after security (~10% of tax fee).'
-                : lang === 'zh'
-                ? '此機場無 Cash Japan 機台（Global Blue 無法領現）。'
-                : 'No Cash Japan kiosks at this airport (Global Blue cash unavailable).'
-            }
-          </div>
-        </div>
-        <div class="alert ${airport.selfTaxRefund ? 'alert-success' : 'alert-error'}" style="margin:0;">
-          <div class="alert-title">Self Tax Refund ${airport.selfTaxRefund ? '✅' : '❌'}</div>
-          <div class="alert-body">
-            ${
-              airport.selfTaxRefund
-                ? lang === 'zh'
-                  ? '支援平台：J-TaxRefund、JPrefund（不支援 Global Blue）。過安檢後刷護照領現（約扣未稅額 1.1%）。'
-                  : 'Supports J-TaxRefund & JPrefund (NOT Global Blue). ~1.1% of pre-tax fee.'
-                : lang === 'zh'
-                ? '此機場無 Self Tax Refund 機台。'
-                : 'No Self Tax Refund kiosks at this airport.'
-            }
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="card">
-      <h3 class="card-title">${escapeHtml(t(lang, 'platformChecklistTitle'))}</h3>
-      ${Object.values(PLATFORMS)
-        .map((p) => {
-          const inTrip = usedPlatforms.has(p.id);
-          const steps = pick(lang, p.steps);
-          const pitfalls = pick(lang, p.pitfalls);
-          return `
-          <details class="accordion" ${inTrip ? 'open' : ''}>
-            <summary>
-              <span>${escapeHtml(pick(lang, p.name))}</span>
-              <span style="display:flex; gap:6px; align-items:center;">
-                ${inTrip ? `<span class="badge badge-green">${lang === 'zh' ? '你有用到' : 'In Your Trip'}</span>` : ''}
-                <span class="badge ${p.requiresApp ? 'badge-purple' : 'badge-indigo'}">${escapeHtml(
-            t(lang, p.requiresApp ? 'appRequiredBadge' : 'webOnlyBadge')
-          )}</span>
-              </span>
-            </summary>
-            <div class="accordion-body">
-              <ol class="step-ol">
-                ${steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}
-              </ol>
-              <div style="margin-top:10px; font-weight:700; color:var(--amber);">⚠️ ${
-                lang === 'zh' ? '平台防雷重點' : 'Watch-Outs'
-              }</div>
-              <ul class="pill-list">
-                ${pitfalls.map((pit) => `<li>${escapeHtml(pit)}</li>`).join('')}
-              </ul>
-              <div style="margin-top:10px;">
-                <a class="btn btn-outline btn-xs" href="${p.url}" target="_blank" rel="noopener noreferrer">${escapeHtml(
-            t(lang, 'openOfficialSite')
-          )} ↗</a>
-              </div>
-            </div>
-          </details>
-        `;
-        })
-        .join('')}
-    </section>
-
-    <section class="card">
-      <h3 class="card-title">
-        <span>${lang === 'zh' ? '五階段互動檢查清單' : '5-Phase Interactive Checklist'}</span>
+    <section class="card" style="padding:14px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <strong style="color:var(--indigo);">${lang === 'zh' ? '退稅全流程 5 大階段（可點選任意階段前進或返回）' : '5-Stage Journey (Tap any stage to jump or reverse)'}</strong>
         <span class="badge badge-green num">${pct}%</span>
-      </h3>
-      <div class="progress-track" style="margin-bottom:14px;">
+      </div>
+      <div class="progress-track" style="margin-bottom:12px;">
         <div class="progress-fill" style="width:${pct}%"></div>
       </div>
-      ${GUIDE_PHASES.map(
-        (phase) => `
-        <div style="margin-bottom:16px;">
-          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
-            <strong style="color:var(--indigo);">${escapeHtml(pick(lang, phase.title))}</strong>
-            <span class="badge badge-indigo">${escapeHtml(pick(lang, phase.badge))}</span>
-          </div>
-          ${phase.items
-            .map((item) => {
-              const checked = Boolean(state.checklistDone[item.id]);
-              return `
-              <label class="checklist-item ${checked ? 'checked' : ''}">
-                <input type="checkbox" data-check-item="${item.id}" ${checked ? 'checked' : ''} />
-                <div>
-                  <div style="font-weight:700; font-size:0.9rem;">${escapeHtml(pick(lang, item.title))}</div>
-                  <div class="muted">${escapeHtml(pick(lang, item.detail))}</div>
-                </div>
-              </label>
-            `;
-            })
-            .join('')}
-        </div>
-      `
-      ).join('')}
+      <div class="phase-rail" role="tablist" aria-label="Tax Refund Phases">
+        ${GUIDE_PHASES.map((phase, idx) => {
+          const phaseDone = phase.items.filter((it) => state.checklistDone[it.id]).length;
+          const allDone = phaseDone === phase.items.length;
+          const isActive = !ui.guideShowAll && idx === activeIdx;
+          const shortTitle = pick(lang, phase.badge);
+          return `
+            <button type="button" class="phase-pill ${isActive ? 'active' : ''} ${allDone ? 'done' : ''}" data-guide-phase="${idx}" role="tab" aria-selected="${isActive ? 'true' : 'false'}">
+              <span class="phase-num">STEP ${phase.order}</span>
+              <span class="phase-name">${escapeHtml(shortTitle)}</span>
+              <span class="phase-count num">${allDone ? '✓' : `${phaseDone}/${phase.items.length}`}</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
     </section>
+
+    ${phasesToRender
+      .map((phase) => {
+        const phaseDone = phase.items.filter((it) => state.checklistDone[it.id]).length;
+        return `
+          <section class="card">
+            <h3 class="card-title">
+              <span>${escapeHtml(pick(lang, phase.title))}</span>
+              <span class="badge badge-indigo num">${phaseDone}/${phase.items.length}</span>
+            </h3>
+            ${phase.items
+              .map((item, subIdx) => {
+                const checked = Boolean(state.checklistDone[item.id]);
+                return `
+                  <label class="checklist-item ${checked ? 'checked' : ''}">
+                    <input type="checkbox" data-check-item="${item.id}" ${checked ? 'checked' : ''} />
+                    <div style="flex:1;">
+                      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <span class="substep-num">STEP ${phase.order}.${subIdx + 1}</span>
+                        <span style="font-weight:700; font-size:0.92rem;">${escapeHtml(pick(lang, item.title))}</span>
+                      </div>
+                      <div class="muted" style="margin-top:4px;">${escapeHtml(pick(lang, item.detail))}</div>
+                    </div>
+                  </label>
+                `;
+              })
+              .join('')}
+            ${renderPhaseExtras(phase.id, airport, usedPlatforms, lang)}
+          </section>
+        `;
+      })
+      .join('')}
+
+    ${
+      !ui.guideShowAll
+        ? `<div class="phase-nav-bar">
+            <button type="button" class="btn btn-outline" data-guide-phase="${Math.max(0, activeIdx - 1)}" ${
+              activeIdx === 0 ? 'disabled' : ''
+            }>${escapeHtml(t(lang, 'guidePrevPhase'))}</button>
+            <span class="muted num" style="font-weight:700;">STEP ${activeIdx + 1} / ${GUIDE_PHASES.length}</span>
+            <button type="button" class="btn btn-primary" data-guide-phase="${Math.min(
+              GUIDE_PHASES.length - 1,
+              activeIdx + 1
+            )}" ${activeIdx === GUIDE_PHASES.length - 1 ? 'disabled' : ''}>${escapeHtml(
+              t(lang, 'guideNextPhase')
+            )}</button>
+          </div>`
+        : ''
+    }
   `;
 }
 
@@ -1420,6 +1512,17 @@ function handleGlobalClick(e) {
       render();
       return;
     }
+    if (action === 'toggle-guide-mode') {
+      ui.guideShowAll = !ui.guideShowAll;
+      render();
+      return;
+    }
+    if (action === 'reset-checklist') {
+      state.checklistDone = {};
+      persistAndRender();
+      showToast(state.lang === 'zh' ? '已重設檢查清單' : 'Checklist reset');
+      return;
+    }
     if (action === 'filter-platform-go') {
       state.activeTab = 'receipts';
       ui.filterPlatform = actionEl.getAttribute('data-platform') || 'all';
@@ -1464,17 +1567,57 @@ function handleGlobalClick(e) {
     return;
   }
 
+  const setStatusBtn = targetEl.closest('[data-set-receipt-status]');
+  if (setStatusBtn) {
+    const id = setStatusBtn.getAttribute('data-set-receipt-status');
+    const nextStatus = setStatusBtn.getAttribute('data-status');
+    const r = state.receipts.find((item) => item.id === id);
+    if (r && STATUS_ORDER.includes(nextStatus) && r.status !== nextStatus) {
+      r.status = nextStatus;
+      persistAndRender();
+      showToast(t(state.lang, 'statusLabels')[r.status]);
+    }
+    return;
+  }
+
+  const revBtn = targetEl.closest('[data-revert-receipt]');
+  if (revBtn) {
+    const id = revBtn.getAttribute('data-revert-receipt');
+    const r = state.receipts.find((item) => item.id === id);
+    if (r) {
+      const nextStatus = stepReceiptStatus(r.status, -1);
+      if (nextStatus !== r.status) {
+        r.status = nextStatus;
+        persistAndRender();
+        showToast(t(state.lang, 'statusLabels')[r.status]);
+      }
+    }
+    return;
+  }
+
   const advBtn = targetEl.closest('[data-advance-receipt]');
   if (advBtn) {
     const id = advBtn.getAttribute('data-advance-receipt');
     const r = state.receipts.find((item) => item.id === id);
     if (r) {
-      const idx = STATUS_ORDER.indexOf(r.status);
-      if (idx >= 0 && idx < STATUS_ORDER.length - 1) {
-        r.status = STATUS_ORDER[idx + 1];
+      const nextStatus = stepReceiptStatus(r.status, 1);
+      if (nextStatus !== r.status) {
+        r.status = nextStatus;
         persistAndRender();
         showToast(t(state.lang, 'statusLabels')[r.status]);
       }
+    }
+    return;
+  }
+
+  const guidePhaseBtn = targetEl.closest('[data-guide-phase]');
+  if (guidePhaseBtn && !guidePhaseBtn.disabled) {
+    const idx = Number(guidePhaseBtn.getAttribute('data-guide-phase'));
+    if (Number.isInteger(idx) && idx >= 0 && idx < GUIDE_PHASES.length) {
+      ui.activeGuidePhase = idx;
+      ui.guideShowAll = false;
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
     return;
   }
@@ -1538,6 +1681,7 @@ function syncDraftFromForm() {
   const payEl = document.getElementById('rfPayout');
   const noEl = document.getElementById('rfReceiptNo');
   const notesEl = document.getElementById('rfNotes');
+  const statusEl = document.getElementById('rfStatus');
 
   if (!storeEl) return;
   ui.formDraft = {
@@ -1551,6 +1695,7 @@ function syncDraftFromForm() {
     payoutMethod: payEl.value,
     receiptNo: noEl.value,
     notes: notesEl.value,
+    status: statusEl ? statusEl.value : ui.formDraft?.status || 'purchased',
   };
 }
 

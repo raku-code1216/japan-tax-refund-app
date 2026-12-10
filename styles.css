@@ -1074,3 +1074,148 @@ details.accordion[open] summary {
   object-fit: contain;
   border-radius: 8px;
 }
+
+
+/* Enhanced Clickable Stepper & Step-by-Step Guide */
+button.step-pill {
+  appearance: none;
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform 0.08s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+button.step-pill:hover {
+  border-color: var(--indigo);
+  box-shadow: 0 2px 6px rgba(27, 42, 74, 0.12);
+}
+
+button.step-pill:active {
+  transform: translateY(1px);
+}
+
+.step-hint {
+  font-size: 0.75rem;
+  margin: -4px 0 10px;
+}
+
+.step-detail-card {
+  background: var(--indigo-soft);
+  border: 1px solid #C8D4EB;
+  border-left: 4px solid var(--indigo);
+  border-radius: 0 10px 10px 0;
+  padding: 11px 13px;
+  margin: 8px 0 10px;
+}
+
+.step-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  color: var(--indigo);
+  font-size: 0.9rem;
+}
+
+.step-detail-row {
+  font-size: 0.84rem;
+  margin-top: 4px;
+  line-height: 1.5;
+}
+
+.step-detail-row.caution {
+  color: #92400E;
+}
+
+.phase-rail {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (min-width: 760px) {
+  .phase-rail {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+.phase-pill {
+  appearance: none;
+  font-family: inherit;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 10px;
+  padding: 9px 10px;
+  min-height: 58px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 3px;
+  cursor: pointer;
+  text-align: left;
+  position: relative;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.phase-pill:hover {
+  border-color: var(--indigo);
+  background: var(--indigo-soft);
+}
+
+.phase-pill.done {
+  background: var(--green-soft);
+  border-color: #A7F3D0;
+}
+
+.phase-pill.active {
+  background: var(--indigo);
+  border-color: var(--indigo);
+  color: #FFFFFF;
+}
+
+.phase-num {
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  opacity: 0.85;
+}
+
+.phase-name {
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.phase-count {
+  position: absolute;
+  top: 8px;
+  right: 9px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  opacity: 0.9;
+}
+
+.substep-num {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--indigo-soft);
+  color: var(--indigo);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.phase-nav-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 6px;
+  margin-bottom: 18px;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

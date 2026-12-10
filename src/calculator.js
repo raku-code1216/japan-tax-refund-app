@@ -1,3 +1,5 @@
+export const STATUS_ORDER = ['purchased', 'registered', 'customs_cleared', 'refunded'];
+
 import {
   AIRPORTS,
   EXPORT_WINDOW_DAYS,
@@ -407,6 +409,115 @@ export function getReceiptNextStep(receipt, airportCode, lang = 'zh') {
     default:
       return '';
   }
+}
+
+
+/**
+ * Move a receipt status forward (+1) or backward (-1), clamped cleanly to STATUS_ORDER bounds.
+ */
+export function stepReceiptStatus(currentStatus, delta) {
+  const idx = STATUS_ORDER.indexOf(currentStatus);
+  const safeIdx = idx === -1 ? 0 : idx;
+  const nextIdx = Math.max(0, Math.min(STATUS_ORDER.length - 1, safeIdx + delta));
+  return STATUS_ORDER[nextIdx];
+}
+
+/**
+ * Structured, crystal-clear step details for each receipt card.
+ */
+export function getReceiptStepDetail(receipt, airportCode, lang = 'zh') {
+  const calc = calculateRefund({
+    amountIncl: receipt.amountIncl,
+    taxRate: receipt.taxRate,
+    platformId: receipt.platformId,
+    storeFeePct: receipt.storeFeePct,
+    payoutMethod: receipt.payoutMethod,
+    airportCode,
+  });
+  const airport = AIRPORTS[airportCode] || AIRPORTS.NRT;
+  const platform = PLATFORMS[receipt.platformId] || PLATFORMS.jtaxrefund;
+  const isZh = lang === 'zh';
+  const idx = Math.max(0, STATUS_ORDER.indexOf(receipt.status));
+  const stepNumber = idx + 1;
+  const totalSteps = STATUS_ORDER.length;
+  const action = getReceiptNextStep(receipt, airportCode, lang);
+  let title = '';
+  let caution = '';
+  let nextPreview = '';
+
+  if (!calc.eligible) {
+    return {
+      stepNumber,
+      totalSteps,
+      title: isZh ? '未達免稅門檻（僅供記帳）' : 'Below ¥5,000 Minimum (Record Only)',
+      action,
+      caution: isZh
+        ? '同一店家同日未稅需滿 ¥5,000（含稅 ¥5,500 / ¥5,400）才能退稅。'
+        : 'Same-store same-day pre-tax spend must be ≥ ¥5,000.',
+      nextPreview: isZh ? '無須辦理退稅手續' : 'No tax-free procedure needed',
+    };
+  }
+
+  switch (receipt.status) {
+    case 'purchased':
+      title = isZh ? '步驟 1／4：已於店內購物，待確認退稅平台登錄' : 'Step 1/4: Purchased — Register or Prep Cash';
+      caution =
+        receipt.platformId === 'jtaxrefund'
+          ? isZh
+            ? '若選退信用卡，請留心 J-TaxRefund 信箱收到的登入 ID，切勿重複註冊或按瀏覽器「上一頁」。'
+            : 'Check your email for J-TaxRefund Login ID and never tap Browser Back mid-flow.'
+          : receipt.platformId === 'pievat'
+          ? isZh
+            ? 'PIE VAT 強制使用手機 App 掃描單據，不支援任何機場領現！'
+            : 'PIE VAT requires its mobile App and has zero airport cash kiosks.'
+          : receipt.platformId === 'globalblue'
+          ? isZh
+            ? '羽田 (HND) 與那霸 (OKA) 無法領 Global Blue 現金；退卡強烈建議綁 JCB 避開 DCC。'
+            : 'HND/OKA cannot dispense Global Blue cash; bind JCB for card payout to avoid DCC.'
+          : isZh
+          ? '若選機場領現，請掃 QR 確認設定為「Cash at Airport」。'
+          : 'Confirm "Cash at Airport" via QR if claiming cash.';
+      nextPreview = isZh ? '完成平台登錄或準備好紙本收據 → 進入「2. 已登錄平台」' : 'Complete setup → Step 2: Registered';
+      break;
+
+    case 'registered':
+      title = isZh ? '步驟 2／4：已登錄完成，等待離境當天過海關' : 'Step 2/4: Registered — Clear Customs at Airport';
+      caution = isZh
+        ? '🚨 絕對先過海關亮綠燈，才能去航空公司託運行李！所有免稅品在出境前皆不得拆封使用。'
+        : '🚨 Clear customs BEFORE dropping checked bags! Items must remain unopened in Japan.';
+      nextPreview = airport.vjwWifi
+        ? isZh
+          ? '抵達出發大廳連 Customs_WiFi_For_TaxRefund（或至 KIOSK）亮綠燈 → 進入「3. 海關亮綠燈」'
+          : 'Use Customs_WiFi_For_TaxRefund or KIOSK for Green Light → Step 3'
+        : isZh
+        ? '至實體海關 KIOSK 刷護照亮綠燈 → 進入「3. 海關亮綠燈」'
+        : 'Scan passport at customs KIOSK for Green Light → Step 3';
+      break;
+
+    case 'customs_cleared':
+      title = isZh ? '步驟 3／4：海關已放行，待領取／入帳退稅款' : 'Step 3/4: Customs Cleared — Collect / Track Payout';
+      caution =
+        receipt.platformId === 'pievat'
+          ? isZh
+            ? '海關通過後不會自動匯款！請務必打開 PIE VAT App → PIE Wallet 手動點擊「Withdraw Refund」。'
+            : 'PIE VAT does not auto-payout! Open PIE Wallet in the App and tap Withdraw Refund.'
+          : receipt.payoutMethod === 'cash_airport'
+          ? isZh
+            ? '請於過隨身安檢後，至管制區內的「' + (calc.kioskSystem || '對應') + '」機台刷護照領現。'
+            : 'After security, scan passport at "' + (calc.kioskSystem || 'supported') + '" airside kiosk.'
+          : isZh
+          ? '保留紙本與電子單據直到信用卡帳單實際入帳（約 ' + platform.typicalRefundDays.zh + '）。'
+          : 'Keep slips until card credit posts (' + platform.typicalRefundDays.en + ').';
+      nextPreview = isZh ? '確認領現或對帳入帳完成 → 標記為「4. 已領現 / 已入帳」' : 'Verify funds received → Step 4: Refunded';
+      break;
+
+    default:
+      title = isZh ? '步驟 4／4：退稅已結案' : 'Step 4/4: Refund Completed';
+      caution = isZh ? '若發現尚未實際入帳或誤按完成，可隨時點擊「← 返回上一步」修正狀態。' : 'Need to revise? Tap "← Previous Step" anytime.';
+      nextPreview = isZh ? '已完成全部流程 🎉' : 'All steps completed 🎉';
+      break;
+  }
+  return { stepNumber, totalSteps, title, action, caution, nextPreview };
 }
 
 export function summarizeTrip(trip, receipts = []) {

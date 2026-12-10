@@ -6,6 +6,8 @@ import {
   calculateRefund,
   daysBetween,
   getReceiptNextStep,
+  getReceiptStepDetail,
+  stepReceiptStatus,
   resolveCashKiosk,
   summarizeTrip,
 } from '../src/calculator.js';
@@ -212,4 +214,20 @@ test('parseReceiptText extracts Japanese store, tax-inclusive total, Reiwa/ISO d
   assert.equal(foodReiwa.purchaseDate, '2026-12-09');
   assert.equal(foodReiwa.taxRate, 0.08);
   assert.equal(foodReiwa.qrUrl, 'https://jprefund.com/slip/999');
+});
+
+test('stepReceiptStatus moves forward & backward and clamps cleanly', () => {
+  assert.equal(stepReceiptStatus('purchased', 1), 'registered');
+  assert.equal(stepReceiptStatus('registered', -1), 'purchased');
+  assert.equal(stepReceiptStatus('purchased', -1), 'purchased');
+  assert.equal(stepReceiptStatus('refunded', 1), 'refunded');
+  assert.equal(stepReceiptStatus('refunded', -1), 'customs_cleared');
+});
+
+test('getReceiptStepDetail returns structured step number, action, caution, and preview', () => {
+  const d = getReceiptStepDetail(DEMO_TRIP.receipts[0], 'HND', 'zh');
+  assert.equal(d.stepNumber, 2);
+  assert.equal(d.totalSteps, 4);
+  assert.ok(d.title.includes('2／4'));
+  assert.ok(d.caution.includes('託運行李'));
 });
